@@ -1,0 +1,323 @@
+import { create } from 'zustand'
+import * as api from '../api/smartgradeApi.ts'
+import { isBoilerDevice } from '../lib/boiler.ts'
+import { DeviceMqttClient } from '../mqtt/deviceMqtt.ts'
+import { buildCreateTimerPayloads, type CreateTimerInput } from '../lib/buildTimerRequest.ts'
+import type { Device, Site, Timer } from '../types/api.ts'
+import { useAuthStore } from './authStore.ts'
+
+const mqttClient = new DeviceMqttClient()
+
+function resolveUserId(): string | null {
+  const session = useAuthStore.getState().session
+  if (!session) return null
+  return session.user.uuid ?? session.user.id
+}
+
+function pickDevices(devices: Device[]): Device[] {
+  const boilers = devices.filter((d) => isBoilerDevice(d.product_id))
+  return boilers.length > 0 ? boilers : devices
+}
+
+function seedLiveFromDevices(devices: Device[]): {
+  livePower: Record<string, boolean>
+  liveOnline: Record<string, boolean>
+} {
+  const livePower: Record<string, boolean> = {}
+  const liveOnline: Record<string, boolean> = {}
+  for (const d of devices) {
+    livePower[d.id] = d.power_on ?? d.switch_1 ?? false
+    liveOnline[d.id] = d.online ?? false
+  }
+  return { livePower, liveOnline }
+}
+
+type DeviceState = {
+  sites: Site[]
+  devices: Device[]
+  selectedSiteId: string | null
+  selectedDeviceId: string | null
+  timers: Timer[]
+  livePower: Record<string, boolean>
+  liveOnline: Record<string, boolean>
+  loading: boolean
+  error: string | null
+  loadSites: (withShared?: boolean) => Promise<void>
+  selectSite: (siteId: string) => Promise<void>
+  loadDevices: (siteId?: string) => Promise<void>
+  selectDevice: (deviceId: string) => Promise<void>
+  refreshTimers: () => Promise<void>
+  togglePower: (powerOn?: boolean) => Promise<void>
+  deleteTimer: (timerId: number) => Promise<void>
+  setTimerEnabled: (timerId: number, enabled: boolean) => Promise<void>
+  createTimer: (input: CreateTimerInput) => Promise<void>
+}
+
+export const useDeviceStore = create<DeviceState>((set, get) => {
+  mqttClient.onPower((deviceId, payload) => {
+    const powerOn = payload.switch_on ?? payload.switch_1 ?? false
+    set((state) => ({
+      livePower: { ...state.livePower, [deviceId]: powerOn },
+      devices: state.devices.map((d) =>
+        d.id === deviceId ? { ...d, power_on: powerOn } : d,
+      ),
+    }))
+  })
+
+  mqttClient.onOnline((deviceId, online) => {
+    set((state) => ({
+      liveOnline: { ...state.liveOnline, [deviceId]: online },
+      devices: state.devices.map((d) =>
+        d.id === deviceId ? { ...d, online } : d,
+      ),
+    }))
+  })
+
+  return {
+    sites: [],
+    devices: [],
+    selectedSiteId: null,
+    selectedDeviceId: null,
+    timers: [],
+    livePower: {},
+    liveOnline: {},
+    loading: false,
+    error: null,
+
+    async loadSites(withShared = true) {
+      const userId = resolveUserId()
+      if (!userId) {
+        set({ error: 'Not signed in' })
+        return
+      }
+
+      set({ loading: true, error: null })
+      try {
+        const sites = await api.getSites(userId, withShared)
+        set({ sites, loading: false })
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to load sites',
+        })
+      }
+    },
+
+    async selectSite(siteId: string) {
+      set({ selectedSiteId: siteId, selectedDeviceId: null, devices: [], timers: [] })
+      await get().loadDevices(siteId)
+    },
+
+    async loadDevices(siteId?: string) {
+      const id = siteId ?? get().selectedSiteId
+      if (!id) return
+
+      set({ loading: true, error: null })
+      try {
+        const nested = get().sites.find((s) => s.id === id)?.devices
+        let all: Device[]
+        if (nested && nested.length > 0) {
+          all = nested
+        } else {
+          all = await api.getSiteDevices(id)
+        }
+        const devices = pickDevices(all)
+        const live = seedLiveFromDevices(devices)
+        set({
+          devices,
+          loading: false,
+          livePower: { ...get().livePower, ...live.livePower },
+          liveOnline: { ...get().liveOnline, ...live.liveOnline },
+        })
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to load devices',
+        })
+      }
+    },
+
+    async selectDevice(deviceId: string) {
+      const siteId = get().selectedSiteId
+      const session = useAuthStore.getState().session
+      if (!siteId) return
+
+      set({ selectedDeviceId: deviceId, loading: true, error: null })
+      try {
+        let device = get().devices.find((d) => d.id === deviceId)
+        try {
+          const fresh = await api.getDevice(siteId, deviceId)
+          device = { ...device, ...fresh }
+        } catch {
+          // keep nested device if detail fetch fails
+        }
+        if (!device) throw new Error('Device not found')
+
+        set((state) => {
+          const exists = state.devices.some((d) => d.id === deviceId)
+          const devices = exists
+            ? state.devices.map((d) => (d.id === deviceId ? { ...d, ...device } : d))
+            : [...state.devices, device!]
+          return {
+            devices,
+            loading: false,
+            livePower: {
+              ...state.livePower,
+              [deviceId]:
+                device!.power_on ??
+                device!.switch_1 ??
+                state.livePower[deviceId] ??
+                false,
+            },
+            liveOnline: {
+              ...state.liveOnline,
+              [deviceId]: device!.online ?? state.liveOnline[deviceId] ?? false,
+            },
+          }
+        })
+
+        if (session) {
+          mqttClient.connect(String(session.user.id), session.jwt)
+          mqttClient.subscribeSite(siteId, deviceId)
+        }
+
+        await get().refreshTimers()
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to load device',
+        })
+      }
+    },
+
+    async refreshTimers() {
+      const deviceId = get().selectedDeviceId
+      if (!deviceId) return
+
+      set({ loading: true, error: null })
+      try {
+        const timers = await api.getTimers(deviceId)
+        set({ timers, loading: false })
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to load timers',
+        })
+      }
+    },
+
+    async togglePower(powerOn?: boolean) {
+      const deviceId = get().selectedDeviceId
+      if (!deviceId) return
+
+      const current =
+        get().livePower[deviceId] ??
+        get().devices.find((d) => d.id === deviceId)?.power_on ??
+        get().devices.find((d) => d.id === deviceId)?.switch_1 ??
+        false
+      const next = powerOn ?? !current
+
+      set({ loading: true, error: null })
+      // Optimistic UI — cloud response for toggle_switches can lag
+      set((state) => ({
+        livePower: { ...state.livePower, [deviceId]: next },
+        devices: state.devices.map((d) =>
+          d.id === deviceId
+            ? { ...d, power_on: next, switch_1: next }
+            : d,
+        ),
+      }))
+
+      try {
+        const updated = await api.setPower(deviceId, next)
+        set((state) => ({
+          loading: false,
+          livePower: { ...state.livePower, [deviceId]: next },
+          devices: state.devices.map((d) =>
+            d.id === deviceId
+              ? { ...d, ...updated, power_on: next, switch_1: next }
+              : d,
+          ),
+        }))
+      } catch (err) {
+        set((state) => ({
+          livePower: { ...state.livePower, [deviceId]: current },
+          devices: state.devices.map((d) =>
+            d.id === deviceId
+              ? { ...d, power_on: current, switch_1: current }
+              : d,
+          ),
+        }))
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to set power',
+        })
+      }
+    },
+
+    async deleteTimer(timerId: number) {
+      const deviceId = get().selectedDeviceId
+      if (!deviceId) return
+
+      set({ loading: true, error: null })
+      try {
+        await api.deleteTimer(deviceId, timerId)
+        set((state) => ({
+          timers: state.timers.filter((t) => t.id !== timerId),
+          loading: false,
+        }))
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to delete timer',
+        })
+      }
+    },
+
+    async setTimerEnabled(timerId: number, enabled: boolean) {
+      const deviceId = get().selectedDeviceId
+      if (!deviceId) return
+
+      const existing = get().timers.find((t) => t.id === timerId)
+      if (!existing) return
+
+      set({ loading: true, error: null })
+      try {
+        const { id: _id, ...rest } = existing
+        await api.updateTimer(deviceId, timerId, { ...rest, is_enabled: enabled })
+        set((state) => ({
+          loading: false,
+          timers: state.timers.map((t) =>
+            t.id === timerId ? { ...t, is_enabled: enabled } : t,
+          ),
+        }))
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to update timer',
+        })
+      }
+    },
+
+    async createTimer(input: CreateTimerInput) {
+      const deviceId = get().selectedDeviceId
+      if (!deviceId) return
+
+      set({ loading: true, error: null })
+      try {
+        const payloads = buildCreateTimerPayloads(input)
+        for (const payload of payloads) {
+          await api.createTimer(deviceId, payload)
+        }
+        const timers = await api.getTimers(deviceId)
+        set({ timers, loading: false })
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : 'Failed to create timer',
+        })
+        throw err
+      }
+    },
+  }
+})

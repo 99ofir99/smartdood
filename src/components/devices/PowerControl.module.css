@@ -1,0 +1,79 @@
+.hero {
+  padding: var(--space-10) var(--space-5) var(--space-8);
+  margin-bottom: var(--space-6);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border-subtle);
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, var(--color-ember-soft), transparent 55%),
+    linear-gradient(165deg, var(--color-surface) 0%, var(--color-bg-elevated) 100%);
+  text-align: center;
+}
+
+.deviceName {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+
+.statusLine {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-6);
+}
+
+.bigButton {
+  width: min(100%, 14rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: 0 auto var(--space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: var(--text-hero);
+  line-height: 1;
+  border: 3px solid var(--color-border);
+  transition: transform var(--transition-fast), border-color var(--transition-fast),
+    background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.bigButton:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bigOn {
+  border-color: var(--color-on);
+  background: radial-gradient(circle at 30% 25%, #4dd68f, var(--color-on) 55%);
+  color: #0d1a12;
+  box-shadow: 0 8px 32px rgba(61, 191, 122, 0.25);
+}
+
+.bigOff {
+  border-color: var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+}
+
+.bigButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stateLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.watts {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-ember);
+}
