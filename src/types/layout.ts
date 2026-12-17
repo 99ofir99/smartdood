@@ -6,6 +6,11 @@ export type NavItem = {
   end?: boolean
 }
 
+export type PageSwipePaint = {
+  dx: number
+  dragging: boolean
+}
+
 export type AppShellViewProps = {
   children: ReactNode
   title?: string
@@ -13,4 +18,5 @@ export type AppShellViewProps = {
   onLogout?: () => void
   logoutLabel?: string
   navItems: NavItem[]
+  swipe?: PageSwipePaint
 }

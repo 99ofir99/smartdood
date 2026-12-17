@@ -5,6 +5,9 @@ import { useSessionBootstrap } from './hooks/useSessionBootstrap.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { SchedulesPage } from './pages/SchedulesPage.tsx'
+import { HistoryPage } from './pages/HistoryPage.tsx'
+import { StatisticsPage } from './pages/StatisticsPage.tsx'
+import { CostPage } from './pages/CostPage.tsx'
 
 function BootGate({ children }: { children: ReactNode }) {
   const ready = useAuthStore((s) => s.ready)
@@ -49,6 +52,9 @@ export default function App() {
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/schedules" element={<SchedulesPage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/stats" element={<StatisticsPage />} />
+          <Route path="/cost" element={<CostPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

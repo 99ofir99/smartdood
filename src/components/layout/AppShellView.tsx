@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
+import { takePendingSwipeEnter } from '../../lib/swipeTransition.ts'
 import type { AppShellViewProps } from '../../types/layout.ts'
 import styles from './AppShell.module.css'
 
@@ -9,7 +11,33 @@ export function AppShellView({
   onLogout,
   logoutLabel = 'יציאה',
   navItems,
+  swipe,
 }: AppShellViewProps) {
+  const [enterDir, setEnterDir] = useState<'next' | 'prev' | null>(() =>
+    takePendingSwipeEnter(),
+  )
+
+  useEffect(() => {
+    if (!enterDir) return
+    const id = window.setTimeout(() => setEnterDir(null), 260)
+    return () => window.clearTimeout(id)
+  }, [enterDir])
+
+  const dragging = Boolean(swipe?.dragging)
+  const dx = swipe?.dx ?? 0
+  const opacity = dragging
+    ? Math.max(0.72, 1 - Math.abs(dx) / (window.innerWidth || 390) / 2.4)
+    : 1
+
+  const mainClass = [
+    styles.main,
+    enterDir === 'next' ? styles.enterFromNext : '',
+    enterDir === 'prev' ? styles.enterFromPrev : '',
+    dragging ? styles.mainDragging : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
@@ -44,7 +72,16 @@ export function AppShellView({
         ))}
       </nav>
 
-      <main className={styles.main}>{children}</main>
+      <main
+        className={mainClass}
+        style={
+          dragging
+            ? { transform: `translate3d(${dx}px, 0, 0)`, opacity }
+            : undefined
+        }
+      >
+        {children}
+      </main>
     </div>
   )
 }

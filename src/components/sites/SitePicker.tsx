@@ -24,17 +24,9 @@ export function SitePicker({
     )
   }
 
-  // Single home site — no noisy "default · default" dropdown
+  // Single home site — no banner; site is already selected
   if (sites.length === 1) {
-    const only = sites[0]!
-    return (
-      <div className={styles.wrap}>
-        <p className={styles.singleLabel}>
-          <span className={styles.label}>אתר</span>
-          <span className={styles.singleValue}>{formatSiteLabel(only)}</span>
-        </p>
-      </div>
-    )
+    return null
   }
 
   return (

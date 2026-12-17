@@ -1,0 +1,10 @@
+.insight {
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  background: var(--color-ember-soft);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+}

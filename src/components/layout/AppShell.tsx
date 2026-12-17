@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react'
+import { usePageSwipe } from '../../hooks/usePageSwipe.ts'
+import { APP_NAV_ITEMS } from '../../lib/navRoutes.ts'
 import { useAuthStore } from '../../store/authStore.ts'
 import { AppShellView } from './AppShellView.tsx'
-
-const NAV_ITEMS = [
-  { to: '/', label: 'בית', end: true },
-  { to: '/schedules', label: 'תזמונים' },
-]
 
 type AppShellProps = {
   children: ReactNode
@@ -13,6 +10,7 @@ type AppShellProps = {
 }
 
 export function AppShell({ children, title }: AppShellProps) {
+  const swipe = usePageSwipe(true)
   const session = useAuthStore((s) => s.session)
   const disconnectHouse = useAuthStore((s) => s.disconnectHouse)
 
@@ -28,7 +26,8 @@ export function AppShell({ children, title }: AppShellProps) {
       userLabel={userLabel}
       onLogout={() => void disconnectHouse()}
       logoutLabel="החלף חשבון"
-      navItems={NAV_ITEMS}
+      navItems={APP_NAV_ITEMS}
+      swipe={swipe}
     >
       {children}
     </AppShellView>

@@ -5,6 +5,7 @@ import { DeviceMqttClient } from '../mqtt/deviceMqtt.ts'
 import { buildCreateTimerPayloads, type CreateTimerInput } from '../lib/buildTimerRequest.ts'
 import type { Device, Site, Timer } from '../types/api.ts'
 import { useAuthStore } from './authStore.ts'
+import { useUsageStore } from './usageStore.ts'
 
 const mqttClient = new DeviceMqttClient()
 
@@ -56,12 +57,38 @@ type DeviceState = {
 export const useDeviceStore = create<DeviceState>((set, get) => {
   mqttClient.onPower((deviceId, payload) => {
     const powerOn = payload.switch_on ?? payload.switch_1 ?? false
+    const prev = get().livePower[deviceId]
+    const device = get().devices.find((d) => d.id === deviceId)
+
     set((state) => ({
       livePower: { ...state.livePower, [deviceId]: powerOn },
       devices: state.devices.map((d) =>
         d.id === deviceId ? { ...d, power_on: powerOn } : d,
       ),
     }))
+
+    const usage = useUsageStore.getState()
+    usage.recordSample({
+      deviceId,
+      powerOn,
+      at: payload.t ? payload.t * 1000 : undefined,
+      voltage: payload.voltage,
+      current: payload.current,
+      powerW: payload.power,
+    })
+    if (prev !== undefined && prev !== powerOn) {
+      usage.recordPowerChange({
+        deviceId,
+        deviceName: device?.name,
+        siteId: get().selectedSiteId ?? device?.site_id,
+        powerOn,
+        source: 'mqtt',
+        at: payload.t ? payload.t * 1000 : undefined,
+        voltage: payload.voltage,
+        current: payload.current,
+        powerW: payload.power,
+      })
+    }
   })
 
   mqttClient.onOnline((deviceId, online) => {
@@ -230,6 +257,18 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
 
       try {
         const updated = await api.setPower(deviceId, next)
+        const device = get().devices.find((d) => d.id === deviceId)
+        const electrical = useUsageStore.getState().liveElectrical[deviceId]
+        useUsageStore.getState().recordPowerChange({
+          deviceId,
+          deviceName: device?.name ?? updated.name,
+          siteId: get().selectedSiteId ?? device?.site_id,
+          powerOn: next,
+          source: 'manual',
+          voltage: electrical?.voltage,
+          current: electrical?.current,
+          powerW: electrical?.powerW,
+        })
         set((state) => ({
           loading: false,
           livePower: { ...state.livePower, [deviceId]: next },
