@@ -367,7 +367,7 @@ export const useDeviceStore = create<DeviceState>()(
         false
       const next = powerOn ?? !current
 
-      set({ loading: true, error: null, powerCommandPending: true })
+      set({ error: null, powerCommandPending: true })
       // Optimistic UI — cloud response for toggle_switches can lag
       set((state) => ({
         livePower: { ...state.livePower, [deviceId]: next },
@@ -393,7 +393,6 @@ export const useDeviceStore = create<DeviceState>()(
           powerW: electrical?.powerW,
         })
         set((state) => ({
-          loading: false,
           powerCommandPending: false,
           powerSyncCooldownUntil: Date.now() + POWER_SYNC_COOLDOWN_MS,
           livePower: { ...state.livePower, [deviceId]: next },
@@ -411,12 +410,9 @@ export const useDeviceStore = create<DeviceState>()(
               ? { ...d, power_on: current, switch_1: current }
               : d,
           ),
-        }))
-        set({
-          loading: false,
           powerCommandPending: false,
           error: err instanceof Error ? err.message : 'Failed to set power',
-        })
+        }))
       }
     },
 
