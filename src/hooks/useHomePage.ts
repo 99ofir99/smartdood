@@ -1,10 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useDeviceStore } from '../store/deviceStore.ts'
-import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 
 export function useHomePage() {
-  useEnsureDeviceSelection()
-
   const sites = useDeviceStore((s) => s.sites)
   const devices = useDeviceStore((s) => s.devices)
   const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)

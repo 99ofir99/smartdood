@@ -17,7 +17,6 @@ import type {
   CostPageState,
 } from '../types/cost-ui.ts'
 import { useCloudUsage } from './useCloudUsage.ts'
-import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 import * as api from '../api/smartgradeApi.ts'
 
 function rangeStart(range: DateRange): number | null {
@@ -66,7 +65,6 @@ function computeWhatIfResult(
 }
 
 export function useCostPage() {
-  useEnsureDeviceSelection()
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
   const sites = useDeviceStore((s) => s.sites)
   const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)

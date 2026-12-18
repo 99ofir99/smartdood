@@ -15,6 +15,7 @@ function sortTimersByTime(
 
 export function ScheduleList({
   timers,
+  runningTimerIds,
   loading,
   error,
   busyTimerId,
@@ -78,6 +79,7 @@ export function ScheduleList({
               key={timer.id}
               timer={timer}
               busy={busyTimerId === timer.id}
+              isRunning={runningTimerIds.has(timer.id)}
               onToggleEnabled={(enabled) => onToggleEnabled(timer.id, enabled)}
               onDelete={() => onDelete(timer.id)}
             />

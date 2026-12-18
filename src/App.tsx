@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { AppShell } from './components/layout/AppShell.tsx'
+import { PersistentTabs } from './components/layout/PersistentTabs.tsx'
+import { navItemForPath } from './lib/navRoutes.ts'
 import { useAuthStore } from './store/authStore.ts'
 import { useSessionBootstrap } from './hooks/useSessionBootstrap.ts'
 import { LoginPage } from './pages/LoginPage.tsx'
-import { HomePage } from './pages/HomePage.tsx'
-import { SchedulesPage } from './pages/SchedulesPage.tsx'
-import { HistoryPage } from './pages/HistoryPage.tsx'
-import { StatisticsPage } from './pages/StatisticsPage.tsx'
-import { CostPage } from './pages/CostPage.tsx'
 
 function BootGate({ children }: { children: ReactNode }) {
   const ready = useAuthStore((s) => s.ready)
@@ -21,14 +19,23 @@ function BootGate({ children }: { children: ReactNode }) {
   return children
 }
 
-function ProtectedLayout() {
+function ProtectedApp() {
   const session = useAuthStore((s) => s.session)
+  const { pathname } = useLocation()
 
   if (!session) {
     return <Navigate to="/connect" replace />
   }
 
-  return <Outlet />
+  if (!navItemForPath(pathname)) {
+    return <Navigate to="/" replace />
+  }
+
+  return (
+    <AppShell>
+      <PersistentTabs />
+    </AppShell>
+  )
 }
 
 function ConnectOnly() {
@@ -49,14 +56,8 @@ export default function App() {
       <Routes>
         <Route path="/connect" element={<ConnectOnly />} />
         <Route path="/login" element={<Navigate to="/connect" replace />} />
-        <Route element={<ProtectedLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/schedules" element={<SchedulesPage />} />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/stats" element={<StatisticsPage />} />
-          <Route path="/cost" element={<CostPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* All app tabs stay mounted under PersistentTabs — catch any tab path. */}
+        <Route path="/*" element={<ProtectedApp />} />
       </Routes>
     </BootGate>
   )

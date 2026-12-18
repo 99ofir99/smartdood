@@ -56,6 +56,7 @@
   font-weight: 600;
   margin-top: 2px;
   line-height: 1.25;
+  animation: titleFade 220ms ease-out both;
 }
 
 .headerActions {
@@ -143,50 +144,28 @@
   will-change: transform, opacity;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease-out;
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out;
 }
 
 .mainDragging {
   transition: none;
 }
 
-/* RTL: swipe right → next → page enters from the left */
-.enterFromNext {
-  animation: pageEnterFromLeft 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* RTL: swipe left → prev → page enters from the right */
-.enterFromPrev {
-  animation: pageEnterFromRight 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes pageEnterFromLeft {
+@keyframes titleFade {
   from {
-    opacity: 0.4;
-    transform: translate3d(-14%, 0, 0);
+    opacity: 0.55;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes pageEnterFromRight {
-  from {
-    opacity: 0.4;
-    transform: translate3d(14%, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translateY(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .main,
-  .enterFromNext,
-  .enterFromPrev {
+  .pageTitle {
     transition: none;
     animation: none;
   }

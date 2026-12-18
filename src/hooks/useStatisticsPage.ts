@@ -9,12 +9,10 @@ import { rangeStartMs, type TimeRangeKey } from '../lib/energy/range.ts'
 import { useDeviceStore } from '../store/deviceStore.ts'
 import type { DayStat, StatsRangeKey } from '../types/statistics-ui.ts'
 import { useCloudUsage } from './useCloudUsage.ts'
-import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 
 const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
 
 export function useStatisticsPage() {
-  useEnsureDeviceSelection()
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
   const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)
   const devices = useDeviceStore((s) => s.devices)
@@ -45,7 +43,14 @@ export function useStatisticsPage() {
 
   const days: DayStat[] = useMemo(() => {
     const now = Date.now()
-    const kwhByDay = kwhItemsToDayMap(cloud.kwhItems)
+    const rangedKwh =
+      fromMs == null
+        ? cloud.kwhItems
+        : cloud.kwhItems.filter((item) => {
+            const at = item.date > 1e12 ? item.date : item.date * 1000
+            return at >= fromMs
+          })
+    const kwhByDay = kwhItemsToDayMap(rangedKwh)
     const map = new Map<string, DayStat>()
 
     for (const run of runs) {
@@ -80,7 +85,7 @@ export function useStatisticsPage() {
     }
 
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key))
-  }, [runs, cloud.kwhItems])
+  }, [runs, cloud.kwhItems, fromMs])
 
   const insight = useMemo(() => {
     if (runs.length === 0 && cloud.totalKwh <= 0) return null

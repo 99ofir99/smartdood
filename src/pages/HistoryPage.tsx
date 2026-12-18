@@ -1,4 +1,3 @@
-import { AppShell } from '../components/layout/AppShell.tsx'
 import { HistoryFilters } from '../components/history/HistoryFilters.tsx'
 import { HistoryRunList } from '../components/history/HistoryRunList.tsx'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx'
@@ -27,7 +26,7 @@ export function HistoryPage() {
   } = useHistoryPage()
 
   return (
-    <AppShell title="היסטוריה">
+    <>
       {!selectedDeviceId ? (
         <p className={styles.hint}>בחר מכשיר במסך הבית כדי לראות היסטוריה.</p>
       ) : (
@@ -85,6 +84,6 @@ export function HistoryPage() {
         onConfirm={handleClearConfirm}
         onCancel={handleClearCancel}
       />
-    </AppShell>
+    </>
   )
 }

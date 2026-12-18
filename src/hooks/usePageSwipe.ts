@@ -7,16 +7,19 @@ const MIN_DX = 48
 const COMMIT_RATIO = 0.18
 const VELOCITY_COMMIT = 0.35 // px/ms
 const RUBBER = 0.9
+/** Horizontal drag past this cancels the synthetic click on buttons/rows. */
+const CLICK_SUPPRESS_DX = 12
 
 export type SwipeDirection = 'next' | 'prev' | null
 
-function isInteractiveTarget(target: EventTarget | null): boolean {
+/**
+ * Only block swipe on controls that need their own horizontal gestures
+ * (text caret, native select, sliders). Buttons/links/tabs/rows must still
+ * allow page swipe — history records are full-width <button>s.
+ */
+function isSwipeBlockedTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
-  return Boolean(
-    target.closest(
-      'input, textarea, select, button, a, [role="slider"], [role="switch"], [role="tab"], [role="tablist"]',
-    ),
-  )
+  return Boolean(target.closest('input, textarea, select, [role="slider"]'))
 }
 
 type DragState = {
@@ -40,6 +43,7 @@ export function usePageSwipe(enabled = true) {
   const axisRef = useRef<'undecided' | 'h' | 'v'>('undecided')
   const dxRef = useRef(0)
   const lockedRef = useRef(false)
+  const suppressClickRef = useRef(false)
   const pathnameRef = useRef(pathname)
   pathnameRef.current = pathname
 
@@ -48,6 +52,7 @@ export function usePageSwipe(enabled = true) {
     startRef.current = null
     axisRef.current = 'undecided'
     dxRef.current = 0
+    suppressClickRef.current = false
     setDrag(IDLE)
   }, [pathname])
 
@@ -67,13 +72,18 @@ export function usePageSwipe(enabled = true) {
       }
 
       lockedRef.current = true
+      suppressClickRef.current = true
+      // Drop finger-follow transform before route change so the pane
+      // enter animation isn't fighting a hard snap from drag offset.
+      dxRef.current = 0
+      setDrag(IDLE)
       setPendingSwipeEnter(dir)
       navigate(APP_NAV_ITEMS[nextIndex].to)
     }
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || lockedRef.current) return
-      if (isInteractiveTarget(e.target)) {
+      if (isSwipeBlockedTarget(e.target)) {
         startRef.current = null
         return
       }
@@ -81,6 +91,7 @@ export function usePageSwipe(enabled = true) {
       startRef.current = { x: t.clientX, y: t.clientY, t: performance.now() }
       axisRef.current = 'undecided'
       dxRef.current = 0
+      suppressClickRef.current = false
       setDrag({ dx: 0, dragging: true })
     }
 
@@ -101,6 +112,10 @@ export function usePageSwipe(enabled = true) {
       }
       if (axisRef.current !== 'h') return
 
+      if (Math.abs(rawDx) >= CLICK_SUPPRESS_DX) {
+        suppressClickRef.current = true
+      }
+
       const index = navIndexForPath(pathnameRef.current)
       if (index < 0) return
 
@@ -117,6 +132,7 @@ export function usePageSwipe(enabled = true) {
       if (lockedRef.current) return
       const start = startRef.current
       startRef.current = null
+      const wasHorizontal = axisRef.current === 'h'
       axisRef.current = 'undecided'
 
       if (!start) {
@@ -129,18 +145,29 @@ export function usePageSwipe(enabled = true) {
       const velocity = Math.abs(dx) / dt
       const w = width()
       const shouldCommit =
-        Math.abs(dx) >= Math.max(MIN_DX, w * COMMIT_RATIO) ||
-        velocity >= VELOCITY_COMMIT
+        wasHorizontal &&
+        (Math.abs(dx) >= Math.max(MIN_DX, w * COMMIT_RATIO) ||
+          velocity >= VELOCITY_COMMIT)
 
       if (!shouldCommit) {
         setDrag(IDLE)
         dxRef.current = 0
+        // Keep suppress briefly so a horizontal drag doesn't expand a history row
+        if (wasHorizontal && Math.abs(dx) >= CLICK_SUPPRESS_DX) {
+          suppressClickRef.current = true
+          window.setTimeout(() => {
+            suppressClickRef.current = false
+          }, 80)
+        } else {
+          suppressClickRef.current = false
+        }
         return
       }
 
       const index = navIndexForPath(pathnameRef.current)
       if (index < 0) {
         setDrag(IDLE)
+        suppressClickRef.current = false
         return
       }
 
@@ -156,18 +183,28 @@ export function usePageSwipe(enabled = true) {
 
       setDrag(IDLE)
       dxRef.current = 0
+      suppressClickRef.current = false
+    }
+
+    const onClickCapture = (e: MouseEvent) => {
+      if (!suppressClickRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      suppressClickRef.current = false
     }
 
     document.addEventListener('touchstart', onStart, { passive: true })
     document.addEventListener('touchmove', onMove, { passive: true })
     document.addEventListener('touchend', onEnd, { passive: true })
     document.addEventListener('touchcancel', onEnd, { passive: true })
+    document.addEventListener('click', onClickCapture, true)
 
     return () => {
       document.removeEventListener('touchstart', onStart)
       document.removeEventListener('touchmove', onMove)
       document.removeEventListener('touchend', onEnd)
       document.removeEventListener('touchcancel', onEnd)
+      document.removeEventListener('click', onClickCapture, true)
     }
   }, [enabled, navigate])
 

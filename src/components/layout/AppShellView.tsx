@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { takePendingSwipeEnter } from '../../lib/swipeTransition.ts'
 import type { AppShellViewProps } from '../../types/layout.ts'
 import styles from './AppShell.module.css'
 
@@ -13,28 +11,13 @@ export function AppShellView({
   navItems,
   swipe,
 }: AppShellViewProps) {
-  const [enterDir, setEnterDir] = useState<'next' | 'prev' | null>(() =>
-    takePendingSwipeEnter(),
-  )
-
-  useEffect(() => {
-    if (!enterDir) return
-    const id = window.setTimeout(() => setEnterDir(null), 260)
-    return () => window.clearTimeout(id)
-  }, [enterDir])
-
   const dragging = Boolean(swipe?.dragging)
   const dx = swipe?.dx ?? 0
   const opacity = dragging
-    ? Math.max(0.72, 1 - Math.abs(dx) / (window.innerWidth || 390) / 2.4)
+    ? Math.max(0.82, 1 - Math.abs(dx) / (window.innerWidth || 390) / 3.2)
     : 1
 
-  const mainClass = [
-    styles.main,
-    enterDir === 'next' ? styles.enterFromNext : '',
-    enterDir === 'prev' ? styles.enterFromPrev : '',
-    dragging ? styles.mainDragging : '',
-  ]
+  const mainClass = [styles.main, dragging ? styles.mainDragging : '']
     .filter(Boolean)
     .join(' ')
 
@@ -90,7 +73,11 @@ function BrandBlock({ title }: { title?: string }) {
   return (
     <div>
       <p className={styles.appName}>SmartDood</p>
-      {title ? <h1 className={styles.pageTitle}>{title}</h1> : null}
+      {title ? (
+        <h1 className={styles.pageTitle} key={title}>
+          {title}
+        </h1>
+      ) : null}
     </div>
   )
 }

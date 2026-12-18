@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CreateTimerInput } from '../lib/buildTimerRequest.ts'
+import { isTimerActiveNow } from '../lib/isTimerActiveNow.ts'
 import { useDeviceStore } from '../store/deviceStore.ts'
 import { describeTimer } from '../utils/formatTimer.ts'
-import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
+
+/** Re-evaluate schedule windows about once a minute. */
+function useClockMinute() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+  return now
+}
 
 export function useSchedulesPage() {
-  useEnsureDeviceSelection()
-
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
   const devices = useDeviceStore((s) => s.devices)
   const timers = useDeviceStore((s) => s.timers)
+  const livePower = useDeviceStore((s) => s.livePower)
   const loading = useDeviceStore((s) => s.loading)
   const error = useDeviceStore((s) => s.error)
   const refreshTimers = useDeviceStore((s) => s.refreshTimers)
   const deleteTimer = useDeviceStore((s) => s.deleteTimer)
   const setTimerEnabled = useDeviceStore((s) => s.setTimerEnabled)
   const createTimer = useDeviceStore((s) => s.createTimer)
+  const clock = useClockMinute()
 
   const [busyTimerId, setBusyTimerId] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
@@ -24,6 +34,25 @@ export function useSchedulesPage() {
   const [deleting, setDeleting] = useState(false)
 
   const device = devices.find((d) => d.id === selectedDeviceId) ?? null
+
+  const deviceOn = Boolean(
+    selectedDeviceId &&
+      (livePower[selectedDeviceId] ??
+        device?.power_on ??
+        device?.switch_1 ??
+        false),
+  )
+
+  /** Timers whose ON window covers now — only when the heater is actually on. */
+  const runningTimerIds = useMemo(() => {
+    if (!deviceOn) return new Set<number>()
+    const at = new Date(clock)
+    const ids = new Set<number>()
+    for (const timer of timers) {
+      if (isTimerActiveNow(timer, at)) ids.add(timer.id)
+    }
+    return ids
+  }, [deviceOn, timers, clock])
 
   const pendingDelete = useMemo(() => {
     if (pendingDeleteId == null) return null
@@ -109,6 +138,7 @@ export function useSchedulesPage() {
     device,
     selectedDeviceId,
     timers,
+    runningTimerIds,
     loading,
     error,
     busyTimerId,

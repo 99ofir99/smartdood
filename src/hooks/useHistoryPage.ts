@@ -4,8 +4,8 @@ import { useDeviceStore } from '../store/deviceStore.ts'
 import { useUsageStore } from '../store/usageStore.ts'
 import type { TimeRange } from '../types/history-ui.ts'
 import type { UsageRun } from '../types/usage.ts'
+import { useCloudUsageStore } from '../store/cloudUsageStore.ts'
 import { useCloudUsage } from './useCloudUsage.ts'
-import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 
 function rangeFromMs(range: TimeRange): number | null {
   const now = Date.now()
@@ -32,13 +32,13 @@ function mergeRuns(cloud: UsageRun[], local: UsageRun[]): UsageRun[] {
 }
 
 export function useHistoryPage() {
-  useEnsureDeviceSelection()
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
   const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)
   const devices = useDeviceStore((s) => s.devices)
   const localEvents = useUsageStore((s) => s.events)
   const samples = useUsageStore((s) => s.samples)
   const clearDevice = useUsageStore((s) => s.clearDevice)
+  const clearCloudDevice = useCloudUsageStore((s) => s.clearDevice)
 
   const device = useMemo(
     () => devices.find((d) => d.id === selectedDeviceId) ?? null,
@@ -116,13 +116,14 @@ export function useHistoryPage() {
     setClearing(true)
     try {
       clearDevice(selectedDeviceId)
+      clearCloudDevice(selectedDeviceId)
       setConfirmClear(false)
       setExpandedRunId(null)
       cloud.refresh()
     } finally {
       setClearing(false)
     }
-  }, [selectedDeviceId, clearDevice, clearing, cloud.refresh])
+  }, [selectedDeviceId, clearDevice, clearCloudDevice, clearing, cloud.refresh])
 
   const hasData = filteredRuns.length > 0 || filteredEvents.length > 0
   // Cloud history can't be wiped from the app — clear only local cache.

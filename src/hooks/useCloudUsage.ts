@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import * as api from '../api/smartgradeApi.ts'
-import {
-  eventsFromCloudHistory,
-  runsFromCloudHistory,
-  sumKwhInRange,
-} from '../lib/energy/cloudUsage.ts'
+import { useCallback, useEffect, useMemo } from 'react'
 import { DEFAULT_BOILER_WATTS } from '../lib/energy/defaults.ts'
+import {
+  filterEventsByFrom,
+  filterRunsByFrom,
+  totalKwhForRange,
+  useCloudUsageStore,
+} from '../store/cloudUsageStore.ts'
 import type { DeviceKwhItem } from '../types/api.ts'
 import type { PowerEvent, UsageRun } from '../types/usage.ts'
 
@@ -20,8 +20,8 @@ export type CloudUsageState = {
 }
 
 /**
- * Loads cloud history + kWh for a device.
- * Uses actions_history (works for boilers); /actions is optional and often 404.
+ * Shared cloud usage — cached across tab visits.
+ * Shows last data immediately; refreshes quietly when stale.
  */
 export function useCloudUsage(
   deviceId: string | null,
@@ -32,100 +32,62 @@ export function useCloudUsage(
     fallbackWatts?: number
   },
 ): CloudUsageState {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [runs, setRuns] = useState<UsageRun[]>([])
-  const [events, setEvents] = useState<PowerEvent[]>([])
-  const [kwhItems, setKwhItems] = useState<DeviceKwhItem[]>([])
-  const [tick, setTick] = useState(0)
-
   const fromMs = options?.fromMs ?? null
   const deviceName = options?.deviceName
   const siteId = options?.siteId ?? undefined
   const fallbackWatts = options?.fallbackWatts ?? DEFAULT_BOILER_WATTS
 
-  // Keep latest labels without re-fetching when only the name string changes.
-  const metaRef = useRef({ deviceName, siteId, fallbackWatts })
-  metaRef.current = { deviceName, siteId, fallbackWatts }
-
-  const refresh = useCallback(() => setTick((t) => t + 1), [])
+  const cache = useCloudUsageStore((s) =>
+    deviceId ? s.byDevice[deviceId] : undefined,
+  )
+  const ensure = useCloudUsageStore((s) => s.ensure)
 
   useEffect(() => {
-    if (!deviceId) {
-      setRuns([])
-      setEvents([])
-      setKwhItems([])
-      setError(null)
-      setLoading(false)
-      return
-    }
+    if (!deviceId) return
+    void ensure({
+      deviceId,
+      deviceName,
+      siteId,
+      fallbackWatts,
+    })
+  }, [deviceId, deviceName, siteId, fallbackWatts, ensure])
 
-    let cancelled = false
-    setLoading(true)
-    setError(null)
+  const refresh = useCallback(() => {
+    if (!deviceId) return
+    void ensure({
+      deviceId,
+      deviceName,
+      siteId,
+      fallbackWatts,
+      force: true,
+    })
+  }, [deviceId, deviceName, siteId, fallbackWatts, ensure])
 
-    const now = Date.now()
-    const fromSec = Math.floor((fromMs ?? now - 90 * 24 * 60 * 60 * 1000) / 1000)
-    const toSec = Math.floor(now / 1000)
-    const meta = metaRef.current
+  const runs = useMemo(
+    () => filterRunsByFrom(cache?.runs ?? [], fromMs),
+    [cache?.runs, fromMs],
+  )
 
-    void (async () => {
-      try {
-        // Boilers: /actions is 404 — use actions_history + kwh only.
-        const [history, kwh] = await Promise.all([
-          api.getDeviceActionsHistory(deviceId),
-          api.getDeviceKwh(deviceId, fromSec, toSec).catch(() => []),
-        ])
+  const events = useMemo(
+    () => filterEventsByFrom(cache?.events ?? [], fromMs),
+    [cache?.events, fromMs],
+  )
 
-        if (cancelled) return
+  const kwhItems = cache?.kwhItems ?? []
+  const totalKwh = useMemo(
+    () => totalKwhForRange(kwhItems, fromMs),
+    [kwhItems, fromMs],
+  )
 
-        const cloudRuns = runsFromCloudHistory(history, {
-          deviceId,
-          deviceName: meta.deviceName,
-          siteId: meta.siteId,
-          now,
-          fallbackWatts: meta.fallbackWatts,
-        })
-
-        const filtered =
-          fromMs != null
-            ? cloudRuns.filter((r) => {
-                const end = r.endedAt ?? now
-                return end >= fromMs
-              })
-            : cloudRuns
-
-        const cloudEvents = eventsFromCloudHistory(history, {
-          deviceId,
-          deviceName: meta.deviceName,
-          siteId: meta.siteId,
-        }).filter((e) => (fromMs != null ? e.at >= fromMs : true))
-
-        setRuns(filtered)
-        setEvents(cloudEvents)
-        setKwhItems(kwh)
-        setLoading(false)
-      } catch (err) {
-        if (cancelled) return
-        setRuns([])
-        setEvents([])
-        setKwhItems([])
-        setLoading(false)
-        setError(err instanceof Error ? err.message : 'Failed to load usage')
-      }
-    })()
-
-    return () => {
-      cancelled = true
-    }
-    // Intentionally only deviceId / fromMs / tick — labels via metaRef.
-  }, [deviceId, fromMs, tick])
-
-  const totalKwh = sumKwhInRange(kwhItems, fromMs)
+  // Only treat as "loading" when we have nothing to show yet
+  const hasData =
+    (cache?.runs.length ?? 0) > 0 ||
+    (cache?.events.length ?? 0) > 0 ||
+    (cache?.kwhItems.length ?? 0) > 0
 
   return {
-    loading,
-    error,
+    loading: Boolean(cache?.loading && !hasData),
+    error: cache?.error ?? null,
     runs,
     events,
     kwhItems,

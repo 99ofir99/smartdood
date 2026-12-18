@@ -9,12 +9,14 @@ import type { Timer } from './api.ts'
 export type ScheduleRowProps = {
   timer: Timer
   busy: boolean
+  isRunning: boolean
   onToggleEnabled: (enabled: boolean) => void
   onDelete: () => void
 }
 
 export type ScheduleListProps = {
   timers: Timer[]
+  runningTimerIds: Set<number>
   loading: boolean
   error: string | null
   busyTimerId: number | null

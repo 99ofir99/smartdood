@@ -1,4 +1,3 @@
-import { AppShell } from '../components/layout/AppShell.tsx'
 import { ScheduleList } from '../components/schedules/ScheduleList.tsx'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx'
 import { useSchedulesPage } from '../hooks/useSchedulesPage.ts'
@@ -9,6 +8,7 @@ export function SchedulesPage() {
     device,
     selectedDeviceId,
     timers,
+    runningTimerIds,
     loading,
     error,
     busyTimerId,
@@ -26,7 +26,7 @@ export function SchedulesPage() {
   } = useSchedulesPage()
 
   return (
-    <AppShell title="תזמונים">
+    <>
       {!selectedDeviceId ? (
         <p className={styles.hint}>בחר מכשיר במסך הבית כדי לנהל תזמונים.</p>
       ) : (
@@ -36,6 +36,7 @@ export function SchedulesPage() {
           ) : null}
           <ScheduleList
             timers={timers}
+            runningTimerIds={runningTimerIds}
             loading={loading}
             error={error}
             busyTimerId={busyTimerId}
@@ -65,6 +66,6 @@ export function SchedulesPage() {
         onConfirm={() => void confirmDelete()}
         onCancel={cancelDelete}
       />
-    </AppShell>
+    </>
   )
 }

@@ -6,17 +6,31 @@ import styles from './ScheduleRow.module.css'
 export function ScheduleRow({
   timer,
   busy,
+  isRunning,
   onToggleEnabled,
   onDelete,
 }: ScheduleRowProps) {
   const view = describeTimer(timer)
 
   return (
-    <li className={`${styles.row} ${view.enabled ? '' : styles.rowOff}`}>
+    <li
+      className={[
+        styles.row,
+        view.enabled ? '' : styles.rowOff,
+        isRunning ? styles.rowRunning : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <div className={styles.main}>
         <div className={styles.labels}>
           <span className={styles.op}>{view.operationLabel}</span>
           <span className={styles.kind}>{view.kindLabel}</span>
+          {isRunning ? (
+            <span className={styles.running} aria-live="polite">
+              פעיל עכשיו
+            </span>
+          ) : null}
         </div>
         <p className={styles.time}>{view.timeLabel}</p>
         <DayDots

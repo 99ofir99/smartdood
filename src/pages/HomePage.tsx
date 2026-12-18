@@ -1,4 +1,3 @@
-import { AppShell } from '../components/layout/AppShell.tsx'
 import { DeviceCard } from '../components/devices/DeviceCard.tsx'
 import { PowerControl } from '../components/devices/PowerControl.tsx'
 import { SitePicker } from '../components/sites/SitePicker.tsx'
@@ -24,7 +23,7 @@ export function HomePage() {
   } = useHomePage()
 
   return (
-    <AppShell title="שליטה בדוד">
+    <>
       <SitePicker
         sites={sites}
         selectedSiteId={selectedSiteId}
@@ -86,6 +85,6 @@ export function HomePage() {
           <p className="text-muted">אין מכשירים באתר זה.</p>
         ) : null}
       </section>
-    </AppShell>
+    </>
   )
 }
