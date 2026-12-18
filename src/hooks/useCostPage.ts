@@ -88,8 +88,7 @@ export function useCostPage() {
     deviceName: device?.name,
     siteId: selectedSiteId,
     fromMs,
-    // Rated watts for run estimates — keep stable default; live stats update separately.
-    fallbackWatts: DEFAULT_BOILER_WATTS,
+    fallbackWatts: ratedWatts,
   })
 
   useEffect(() => {

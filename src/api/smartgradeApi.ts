@@ -108,30 +108,30 @@ function normalizeHistoryActions(payload: unknown): DeviceHistoryAction[] {
       ? (payload as { actions: unknown[] }).actions
       : []
 
-  return list
-    .map((raw) => {
-      const row = raw as Record<string, unknown>
-      const ts = asNumber(row.ts)
-      if (ts == null) return null
-      const switches = Array.isArray(row.switches_position)
-        ? row.switches_position
-            .map((v) => asNumber(v))
-            .filter((v): v is number => v != null)
-        : undefined
-      return {
-        ts,
-        created_by: row.created_by != null ? String(row.created_by) : undefined,
-        performed_by:
-          row.performed_by != null ? String(row.performed_by) : undefined,
-        switches_position: switches,
-        is_on: typeof row.is_on === 'boolean' ? row.is_on : undefined,
-        action_type:
-          row.action_type != null ? String(row.action_type) : undefined,
-        timer_id: asNumber(row.timer_id),
-        value: row.value != null ? String(row.value) : undefined,
-      } satisfies DeviceHistoryAction
+  const out: DeviceHistoryAction[] = []
+  for (const raw of list) {
+    const row = raw as Record<string, unknown>
+    const ts = asNumber(row.ts)
+    if (ts == null) continue
+    const switches = Array.isArray(row.switches_position)
+      ? row.switches_position
+          .map((v) => asNumber(v))
+          .filter((v): v is number => v != null)
+      : undefined
+    out.push({
+      ts,
+      created_by: row.created_by != null ? String(row.created_by) : undefined,
+      performed_by:
+        row.performed_by != null ? String(row.performed_by) : undefined,
+      switches_position: switches,
+      is_on: typeof row.is_on === 'boolean' ? row.is_on : undefined,
+      action_type:
+        row.action_type != null ? String(row.action_type) : undefined,
+      timer_id: asNumber(row.timer_id) ?? undefined,
+      value: row.value != null ? String(row.value) : undefined,
     })
-    .filter((r): r is DeviceHistoryAction => r != null)
+  }
+  return out
 }
 
 function isNotFound(err: unknown): boolean {
