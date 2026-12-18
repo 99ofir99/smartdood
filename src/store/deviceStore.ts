@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
 import * as api from '../api/smartgradeApi.ts'
 import { isBoilerDevice } from '../lib/boiler.ts'
 import { DeviceMqttClient } from '../mqtt/deviceMqtt.ts'
@@ -54,7 +55,9 @@ type DeviceState = {
   createTimer: (input: CreateTimerInput) => Promise<void>
 }
 
-export const useDeviceStore = create<DeviceState>((set, get) => {
+export const useDeviceStore = create<DeviceState>()(
+  persist(
+    (set, get) => {
   mqttClient.onPower((deviceId, payload) => {
     const powerOn = payload.switch_on ?? payload.switch_1 ?? false
     const prev = get().livePower[deviceId]
@@ -111,7 +114,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     loading: false,
     error: null,
 
-    async loadSites(withShared = true) {
+    async loadSites(_withShared = true) {
       const userId = resolveUserId()
       if (!userId) {
         set({ error: 'Not signed in' })
@@ -120,7 +123,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
 
       set({ loading: true, error: null })
       try {
-        const sites = await api.getSites(userId, withShared)
+        // Owned first, shared marked — never treat shared as the default home.
+        const sites = await api.getSitesPreferOwned(userId)
         set({ sites, loading: false })
       } catch (err) {
         set({
@@ -131,8 +135,19 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
     },
 
     async selectSite(siteId: string) {
-      set({ selectedSiteId: siteId, selectedDeviceId: null, devices: [], timers: [] })
+      const prevDeviceId = get().selectedDeviceId
+      set({ selectedSiteId: siteId, devices: [], timers: [] })
       await get().loadDevices(siteId)
+      const devices = get().devices
+      const restore =
+        prevDeviceId && devices.some((d) => d.id === prevDeviceId)
+          ? prevDeviceId
+          : devices[0]?.id
+      if (restore) {
+        await get().selectDevice(restore)
+      } else {
+        set({ selectedDeviceId: null })
+      }
     },
 
     async loadDevices(siteId?: string) {
@@ -359,4 +374,13 @@ export const useDeviceStore = create<DeviceState>((set, get) => {
       }
     },
   }
-})
+    },
+    {
+      name: 'smartdood-device-selection',
+      partialize: (state) => ({
+        selectedSiteId: state.selectedSiteId,
+        selectedDeviceId: state.selectedDeviceId,
+      }),
+    },
+  ),
+)

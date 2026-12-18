@@ -1,6 +1,15 @@
-/** Local usage telemetry — SmartGrade has no history API. */
+/** Usage telemetry — prefer cloud actions; local MQTT/manual as live fallback. */
 
-export type PowerEventSource = 'manual' | 'mqtt' | 'bootstrap'
+export type PowerEventSource =
+  | 'manual'
+  | 'mqtt'
+  | 'bootstrap'
+  | 'schedule'
+  | 'cloud'
+  | 'action'
+  | 'normal'
+  | 'pattern'
+  | 'recurring'
 
 export type PowerEvent = {
   id: string

@@ -1,3 +1,4 @@
+import type { PowerEventSource } from '../../types/usage.ts'
 import type { HistoryEventListProps } from '../../types/history-ui.ts'
 import styles from './HistoryEventList.module.css'
 
@@ -9,6 +10,22 @@ function formatWhen(ts: number): string {
     minute: '2-digit',
     second: '2-digit',
   })
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  manual: 'ידני / כפתור',
+  mqtt: 'חי',
+  bootstrap: 'פתיחה',
+  schedule: 'תזמון',
+  cloud: 'ענן',
+  action: 'פעולה',
+  normal: 'תזמון',
+  pattern: 'תבנית',
+  recurring: 'חוזר',
+}
+
+function sourceLabel(source: PowerEventSource): string {
+  return SOURCE_LABELS[source] ?? source
 }
 
 export function HistoryEventList({
@@ -42,7 +59,7 @@ export function HistoryEventList({
                 {e.powerOn ? 'הדלקה' : 'כיבוי'}
               </span>
               <span className={styles.when}>{formatWhen(e.at)}</span>
-              <span className={styles.source}>{e.source}</span>
+              <span className={styles.source}>{sourceLabel(e.source)}</span>
             </li>
           ))}
         </ul>

@@ -4,7 +4,6 @@ import { useUsageStore } from '../store/usageStore.ts'
 import { detectLocation } from '../lib/energy/location.ts'
 import { resolveTariff } from '../lib/energy/tariffs.ts'
 import {
-  buildRunsFromEvents,
   summarizeRuns,
   costForEnergy,
   resolveInstantWatts,
@@ -17,7 +16,9 @@ import type {
   WhatIfResult,
   CostPageState,
 } from '../types/cost-ui.ts'
+import { useCloudUsage } from './useCloudUsage.ts'
 import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
+import * as api from '../api/smartgradeApi.ts'
 
 function rangeStart(range: DateRange): number | null {
   if (range === 'all') return null
@@ -69,9 +70,10 @@ export function useCostPage() {
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
   const sites = useDeviceStore((s) => s.sites)
   const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)
-  const events = useUsageStore((s) => s.events)
-  const samples = useUsageStore((s) => s.samples)
+  const devices = useDeviceStore((s) => s.devices)
   const liveElectrical = useUsageStore((s) => s.liveElectrical)
+
+  const device = devices.find((d) => d.id === selectedDeviceId)
 
   const [range, setRange] = useState<DateRange>('30d')
   const [tariff, setTariff] = useState<ResolvedTariff | null>(null)
@@ -82,6 +84,16 @@ export function useCostPage() {
     watts: DEFAULT_BOILER_WATTS,
   })
 
+  const fromMs = useMemo(() => rangeStart(range), [range])
+
+  const cloud = useCloudUsage(selectedDeviceId, {
+    deviceName: device?.name,
+    siteId: selectedSiteId,
+    fromMs,
+    // Rated watts for run estimates — keep stable default; live stats update separately.
+    fallbackWatts: DEFAULT_BOILER_WATTS,
+  })
+
   useEffect(() => {
     const site = sites.find((s) => s.id === selectedSiteId) ?? null
     setLocationLoading(true)
@@ -90,6 +102,30 @@ export function useCostPage() {
       setLocationLoading(false)
     })
   }, [selectedSiteId, sites])
+
+  // Prefer cloud last_usage_stats for rated watts when MQTT is unavailable
+  useEffect(() => {
+    if (!selectedDeviceId) return
+    let cancelled = false
+    void api.getDeviceLastUsageStats(selectedDeviceId).then((stats) => {
+      if (cancelled) return
+      if (stats.watt != null && stats.watt > 0) {
+        const watts = Math.round(stats.watt)
+        setRatedWatts(watts)
+        setWhatIf((prev) => ({
+          ...prev,
+          watts,
+          voltage: stats.volt ?? prev.voltage,
+          current: stats.amper ?? prev.current,
+        }))
+      }
+    }).catch(() => {
+      /* optional */
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedDeviceId])
 
   const liveDevice = selectedDeviceId ? liveElectrical[selectedDeviceId] : null
   useEffect(() => {
@@ -109,48 +145,32 @@ export function useCostPage() {
     if (!tariff) {
       return { breakdown: null, estimatedShare: 0, runCount: 0, totalOnMs: 0 }
     }
-    const fromMs = rangeStart(range)
+
     const now = Date.now()
-    const fallbackWatts =
-      Number.isFinite(ratedWatts) && ratedWatts > 0
-        ? ratedWatts
-        : DEFAULT_BOILER_WATTS
+    const totals = summarizeRuns(cloud.runs, now)
+    const energyKwh =
+      cloud.totalKwh > 0 ? cloud.totalKwh : totals.totalEnergyKwh
+    const method =
+      cloud.totalKwh > 0
+        ? 'samples'
+        : totals.estimatedShare > 0.5
+          ? 'rated'
+          : totals.estimatedShare > 0
+            ? 'mixed'
+            : 'samples'
 
-    const runs = buildRunsFromEvents(events, samples, {
-      deviceId: selectedDeviceId ?? undefined,
-      now,
-      fallbackWatts,
-    })
-
-    const filtered =
-      fromMs !== null
-        ? runs.filter((r) => {
-            const end = r.endedAt ?? now
-            return end >= fromMs
-          })
-        : runs
-
-    const totals = summarizeRuns(filtered, now)
     const bd =
-      totals.runCount > 0 && totals.totalEnergyKwh > 0
-        ? costForEnergy(
-            totals.totalEnergyKwh,
-            tariff,
-            totals.estimatedShare > 0.5
-              ? 'rated'
-              : totals.estimatedShare > 0
-                ? 'mixed'
-                : 'samples',
-          )
+      (totals.runCount > 0 || energyKwh > 0) && energyKwh > 0
+        ? costForEnergy(energyKwh, tariff, method)
         : null
 
     return {
       breakdown: bd,
-      estimatedShare: totals.estimatedShare,
+      estimatedShare: cloud.totalKwh > 0 ? 0 : totals.estimatedShare,
       runCount: totals.runCount,
       totalOnMs: totals.totalOnMs,
     }
-  }, [tariff, range, events, samples, selectedDeviceId, ratedWatts])
+  }, [tariff, cloud.runs, cloud.totalKwh])
 
   const whatIfResult = useMemo<WhatIfResult | null>(() => {
     if (!tariff) return null
@@ -185,5 +205,7 @@ export function useCostPage() {
     liveDevice,
     handleRangeChange,
     handleWhatIfChange,
+    loading: cloud.loading,
+    error: cloud.error,
   }
 }

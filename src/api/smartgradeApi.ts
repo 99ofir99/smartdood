@@ -2,7 +2,12 @@ import { normalizeDevice } from '../lib/normalizeDevice.ts'
 import type {
   AppToken,
   Device,
+  DeviceActionRun,
+  DeviceHistoryAction,
+  DeviceKwhItem,
+  DeviceKwhResponse,
   DeviceResponse,
+  DeviceUsageStats,
   DeviceWrapper,
   FutureAction,
   Site,
@@ -20,7 +25,10 @@ export type RegisterCustomerInput = {
   email: string
 }
 
-function mapSite(raw: Site & { devices?: unknown[] }): Site {
+function mapSite(
+  raw: Site & { devices?: unknown[]; user_id?: string; shared?: boolean },
+  shared = false,
+): Site {
   const devices = Array.isArray(raw.devices)
     ? raw.devices.map((d) => normalizeDevice(d as Record<string, unknown>))
     : undefined
@@ -32,21 +40,120 @@ function mapSite(raw: Site & { devices?: unknown[] }): Site {
     street_number: raw.street_number,
     country: raw.country,
     image_id: raw.image_id,
+    user_id: raw.user_id != null ? String(raw.user_id) : undefined,
+    shared,
     devices,
   }
 }
 
-function normalizeSites(payload: SiteResponse | Site[]): Site[] {
+function normalizeSites(
+  payload: SiteResponse | Site[],
+  shared = false,
+): Site[] {
   if (Array.isArray(payload)) {
-    return payload.map((s) => mapSite(s))
+    return payload.map((s) => mapSite(s, shared))
   }
   if (payload.sites?.length) {
-    return payload.sites.map((s) => mapSite(s))
+    return payload.sites.map((s) => mapSite(s, shared))
   }
   if (payload.id) {
-    return [mapSite(payload as Site)]
+    return [mapSite(payload as Site, shared)]
   }
   return []
+}
+
+function asNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value)
+    return Number.isFinite(n) ? n : undefined
+  }
+  return undefined
+}
+
+function normalizeActionRuns(payload: unknown): DeviceActionRun[] {
+  const list = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === 'object' &&
+        Array.isArray((payload as { actions?: unknown }).actions)
+      ? (payload as { actions: unknown[] }).actions
+      : []
+
+  return list
+    .map((raw) => {
+      const row = raw as Record<string, unknown>
+      const onTs = asNumber(row.on_ts)
+      const offTs = asNumber(row.off_ts)
+      const duration = asNumber(row.duration) ?? 0
+      const deviceId = row.device_id != null ? String(row.device_id) : ''
+      if (!deviceId || onTs == null) return null
+      return {
+        device_id: deviceId,
+        switch_position: asNumber(row.switch_position) ?? 1,
+        on_ts: onTs,
+        off_ts: offTs ?? onTs + duration,
+        duration,
+      } satisfies DeviceActionRun
+    })
+    .filter((r): r is DeviceActionRun => r != null)
+}
+
+function normalizeHistoryActions(payload: unknown): DeviceHistoryAction[] {
+  const list = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === 'object' &&
+        Array.isArray((payload as { actions?: unknown }).actions)
+      ? (payload as { actions: unknown[] }).actions
+      : []
+
+  return list
+    .map((raw) => {
+      const row = raw as Record<string, unknown>
+      const ts = asNumber(row.ts)
+      if (ts == null) return null
+      const switches = Array.isArray(row.switches_position)
+        ? row.switches_position
+            .map((v) => asNumber(v))
+            .filter((v): v is number => v != null)
+        : undefined
+      return {
+        ts,
+        created_by: row.created_by != null ? String(row.created_by) : undefined,
+        performed_by:
+          row.performed_by != null ? String(row.performed_by) : undefined,
+        switches_position: switches,
+        is_on: typeof row.is_on === 'boolean' ? row.is_on : undefined,
+        action_type:
+          row.action_type != null ? String(row.action_type) : undefined,
+        timer_id: asNumber(row.timer_id),
+        value: row.value != null ? String(row.value) : undefined,
+      } satisfies DeviceHistoryAction
+    })
+    .filter((r): r is DeviceHistoryAction => r != null)
+}
+
+function isNotFound(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err != null &&
+    'response' in err &&
+    (err as { response?: { status?: number } }).response?.status === 404
+  )
+}
+
+function normalizeKwhItems(items: unknown): DeviceKwhItem[] {
+  if (!Array.isArray(items)) return []
+  return items
+    .map((raw) => {
+      const row = raw as Record<string, unknown>
+      const date = asNumber(row.date)
+      const usage = asNumber(row.usage)
+      if (date == null || usage == null) return null
+      return { date, usage } satisfies DeviceKwhItem
+    })
+    .filter((r): r is DeviceKwhItem => r != null)
 }
 
 function normalizeDevices(
@@ -107,7 +214,25 @@ export async function getSites(userId: string, withShared = false): Promise<Site
     `api/v1/users/${encodeURIComponent(userId)}/sites`,
     { params: { shared: withShared } },
   )
-  return normalizeSites(data)
+  return normalizeSites(data, withShared)
+}
+
+/**
+ * Owned homes first, then shared sites (marked `shared: true`).
+ * Shared sites are listed for manual pick — callers must not auto-open them.
+ */
+export async function getSitesPreferOwned(userId: string): Promise<Site[]> {
+  const owned = await getSites(userId, false)
+  const ownedIds = new Set(owned.map((s) => s.id))
+  try {
+    const withShared = await getSites(userId, true)
+    const sharedOnly = withShared
+      .filter((s) => !ownedIds.has(s.id))
+      .map((s) => ({ ...s, shared: true }))
+    return [...owned.map((s) => ({ ...s, shared: false })), ...sharedOnly]
+  } catch {
+    return owned.map((s) => ({ ...s, shared: false }))
+  }
 }
 
 export async function getSiteDevices(siteId: string): Promise<Device[]> {
@@ -197,4 +322,65 @@ export async function getNextAction(deviceId: string): Promise<FutureAction> {
     `api/v1/devices/${encodeURIComponent(deviceId)}/next_action`,
   )
   return data
+}
+
+/**
+ * Completed ON intervals — 404 on many boiler SKUs; callers should fall back
+ * to pairing events from actions_history.
+ */
+export async function getDeviceActions(deviceId: string): Promise<DeviceActionRun[]> {
+  try {
+    const { data } = await http.get<unknown>(
+      `api/v1/devices/${encodeURIComponent(deviceId)}/actions`,
+    )
+    return normalizeActionRuns(data)
+  } catch (err) {
+    if (isNotFound(err)) return []
+    throw err
+  }
+}
+
+/** Individual on/off history entries with action source (timer kinds, manual). */
+export async function getDeviceActionsHistory(
+  deviceId: string,
+): Promise<DeviceHistoryAction[]> {
+  const { data } = await http.get<unknown>(
+    `api/v1/devices/${encodeURIComponent(deviceId)}/actions_history`,
+  )
+  return normalizeHistoryActions(data)
+}
+
+/** Metered kWh buckets. `from`/`to` are unix seconds; `tz` is offset hours. */
+export async function getDeviceKwh(
+  deviceId: string,
+  fromSec: number,
+  toSec: number,
+  tzHours = -new Date().getTimezoneOffset() / 60,
+): Promise<DeviceKwhItem[]> {
+  const { data } = await http.get<DeviceKwhResponse | { kwh?: DeviceKwhResponse['kwh'] }>(
+    `api/v1/devices/${encodeURIComponent(deviceId)}/kwh`,
+    {
+      params: {
+        from: Math.floor(fromSec),
+        to: Math.floor(toSec),
+        tz: Math.round(tzHours),
+      },
+    },
+  )
+  const wrapped = (data as DeviceKwhResponse)?.kwh ?? (data as { kwh?: DeviceKwhResponse['kwh'] }).kwh
+  const oldData = normalizeKwhItems(wrapped?.oldData)
+  const newData = normalizeKwhItems(wrapped?.newData)
+  return [...oldData, ...newData].sort((a, b) => a.date - b.date)
+}
+
+export async function getDeviceLastUsageStats(
+  deviceId: string,
+): Promise<DeviceUsageStats> {
+  const { data } = await http.get<DeviceUsageStats | { stats?: DeviceUsageStats }>(
+    `api/v1/devices/${encodeURIComponent(deviceId)}/last_usage_stats`,
+  )
+  if (data && typeof data === 'object' && 'stats' in data && data.stats) {
+    return data.stats
+  }
+  return (data as DeviceUsageStats) ?? {}
 }

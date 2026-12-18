@@ -1,7 +1,7 @@
 import type { Device } from './api.ts'
 
 export type SitePickerProps = {
-  sites: Array<{ id: string; name: string; city?: string }>
+  sites: Array<{ id: string; name: string; city?: string; shared?: boolean }>
   selectedSiteId: string | null
   loading: boolean
   onSelect: (siteId: string) => void

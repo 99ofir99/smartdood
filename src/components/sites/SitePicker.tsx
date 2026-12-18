@@ -24,8 +24,10 @@ export function SitePicker({
     )
   }
 
-  // Single home site — no banner; site is already selected
-  if (sites.length === 1) {
+  // Single owned home already selected — no need for a picker chrome
+  const onlyOwned =
+    sites.length === 1 && !sites[0].shared && selectedSiteId === sites[0].id
+  if (onlyOwned) {
     return null
   }
 
@@ -41,6 +43,11 @@ export function SitePicker({
         onChange={(e) => onSelect(e.target.value)}
         disabled={loading}
       >
+        {!selectedSiteId ? (
+          <option value="" disabled>
+            בחר אתר…
+          </option>
+        ) : null}
         {sites.map((site) => (
           <option key={site.id} value={site.id}>
             {formatSiteLabel(site)}

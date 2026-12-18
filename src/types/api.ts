@@ -24,8 +24,54 @@ export type Site = {
   street_number?: string
   country?: string
   image_id?: number
+  /** Owner user id from API — differs from the signed-in user for shared sites. */
+  user_id?: string
+  /** True when this site came from shared inventory, not the user's own homes. */
+  shared?: boolean
   /** Present when sites payload nests devices (common on getSites). */
   devices?: Device[]
+}
+
+/** Cloud ON interval from GET …/devices/{id}/actions (any trigger source). */
+export type DeviceActionRun = {
+  device_id: string
+  switch_position: number
+  on_ts: number
+  off_ts: number
+  duration: number
+}
+
+export type HistoryActionType = 'action' | 'normal' | 'pattern' | 'recurring' | string
+
+/** Cloud power event from GET …/devices/{id}/actions_history. */
+export type DeviceHistoryAction = {
+  ts: number
+  created_by?: string
+  performed_by?: string
+  switches_position?: number[]
+  is_on?: boolean
+  action_type?: HistoryActionType
+  timer_id?: number
+  value?: string
+}
+
+export type DeviceKwhItem = {
+  date: number
+  usage: number
+}
+
+export type DeviceKwhResponse = {
+  kwh?: {
+    oldData?: DeviceKwhItem[]
+    newData?: DeviceKwhItem[]
+  }
+}
+
+export type DeviceUsageStats = {
+  volt?: number
+  amper?: number
+  watt?: number
+  kwh?: number
 }
 
 export type SiteResponse = {

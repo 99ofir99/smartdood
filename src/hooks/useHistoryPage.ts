@@ -3,6 +3,8 @@ import { buildRunsFromEvents } from '../lib/energy/calcEnergy.ts'
 import { useDeviceStore } from '../store/deviceStore.ts'
 import { useUsageStore } from '../store/usageStore.ts'
 import type { TimeRange } from '../types/history-ui.ts'
+import type { UsageRun } from '../types/usage.ts'
+import { useCloudUsage } from './useCloudUsage.ts'
 import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 
 function rangeFromMs(range: TimeRange): number | null {
@@ -22,11 +24,19 @@ function rangeFromMs(range: TimeRange): number | null {
   }
 }
 
+function mergeRuns(cloud: UsageRun[], local: UsageRun[]): UsageRun[] {
+  const byId = new Map<string, UsageRun>()
+  for (const run of local) byId.set(run.id, run)
+  for (const run of cloud) byId.set(run.id, run)
+  return [...byId.values()].sort((a, b) => b.startedAt - a.startedAt)
+}
+
 export function useHistoryPage() {
   useEnsureDeviceSelection()
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
+  const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)
   const devices = useDeviceStore((s) => s.devices)
-  const events = useUsageStore((s) => s.events)
+  const localEvents = useUsageStore((s) => s.events)
   const samples = useUsageStore((s) => s.samples)
   const clearDevice = useUsageStore((s) => s.clearDevice)
 
@@ -40,21 +50,36 @@ export function useHistoryPage() {
   const [confirmClear, setConfirmClear] = useState(false)
   const [clearing, setClearing] = useState(false)
 
-  const deviceEvents = useMemo(
-    () => (selectedDeviceId ? events.filter((e) => e.deviceId === selectedDeviceId) : []),
-    [events, selectedDeviceId],
+  const fromMs = useMemo(() => rangeFromMs(range), [range])
+
+  const cloud = useCloudUsage(selectedDeviceId, {
+    deviceName: device?.name,
+    siteId: selectedSiteId,
+    fromMs,
+  })
+
+  const localDeviceEvents = useMemo(
+    () =>
+      selectedDeviceId
+        ? localEvents.filter((e) => e.deviceId === selectedDeviceId)
+        : [],
+    [localEvents, selectedDeviceId],
   )
 
-  const allRuns = useMemo(() => {
+  const localRuns = useMemo(() => {
     if (!selectedDeviceId) return []
-    return buildRunsFromEvents(events, samples, { deviceId: selectedDeviceId })
-  }, [events, samples, selectedDeviceId])
+    return buildRunsFromEvents(localEvents, samples, {
+      deviceId: selectedDeviceId,
+    })
+  }, [localEvents, samples, selectedDeviceId])
 
-  const fromMs = useMemo(() => rangeFromMs(range), [range])
+  const allRuns = useMemo(
+    () => mergeRuns(cloud.runs, localRuns),
+    [cloud.runs, localRuns],
+  )
 
   const filteredRuns = useMemo(() => {
     if (fromMs == null) return allRuns
-    // A run is in range if it started OR ended within the window, or straddles it
     return allRuns.filter((r) => {
       const end = r.endedAt ?? Date.now()
       return end >= fromMs
@@ -62,9 +87,16 @@ export function useHistoryPage() {
   }, [allRuns, fromMs])
 
   const filteredEvents = useMemo(() => {
-    if (fromMs == null) return deviceEvents
-    return deviceEvents.filter((e) => e.at >= fromMs)
-  }, [deviceEvents, fromMs])
+    const merged = [...cloud.events]
+    for (const e of localDeviceEvents) {
+      if (!merged.some((c) => Math.abs(c.at - e.at) < 2000 && c.powerOn === e.powerOn)) {
+        merged.push(e)
+      }
+    }
+    const sorted = merged.sort((a, b) => a.at - b.at)
+    if (fromMs == null) return sorted
+    return sorted.filter((e) => e.at >= fromMs)
+  }, [cloud.events, localDeviceEvents, fromMs])
 
   const handleToggleExpanded = useCallback((id: string) => {
     setExpandedRunId((prev) => (prev === id ? null : id))
@@ -86,10 +118,15 @@ export function useHistoryPage() {
       clearDevice(selectedDeviceId)
       setConfirmClear(false)
       setExpandedRunId(null)
+      cloud.refresh()
     } finally {
       setClearing(false)
     }
-  }, [selectedDeviceId, clearDevice, clearing])
+  }, [selectedDeviceId, clearDevice, clearing, cloud.refresh])
+
+  const hasData = filteredRuns.length > 0 || filteredEvents.length > 0
+  // Cloud history can't be wiped from the app — clear only local cache.
+  const hasClearableData = localDeviceEvents.length > 0
 
   return {
     device,
@@ -98,7 +135,7 @@ export function useHistoryPage() {
     setRange,
     filteredRuns,
     filteredEvents,
-    deviceEvents,
+    deviceEvents: filteredEvents,
     expandedRunId,
     handleToggleExpanded,
     confirmClear,
@@ -106,6 +143,9 @@ export function useHistoryPage() {
     handleClearRequest,
     handleClearCancel,
     handleClearConfirm,
-    hasData: deviceEvents.length > 0,
+    hasData,
+    hasClearableData,
+    loading: cloud.loading,
+    error: cloud.error,
   }
 }

@@ -28,7 +28,7 @@ export function SchedulesPage() {
   return (
     <AppShell title="תזמונים">
       {!selectedDeviceId ? (
-        <p className={styles.hint}>טוען מכשיר…</p>
+        <p className={styles.hint}>בחר מכשיר במסך הבית כדי לנהל תזמונים.</p>
       ) : (
         <>
           {device ? (

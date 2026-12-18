@@ -15,15 +15,23 @@ export function StatisticsPage() {
     totals,
     days,
     insight,
+    loading,
+    error,
   } = useStatisticsPage()
 
   return (
     <AppShell title="סטטיסטיקה">
       {!selectedDeviceId ? (
-        <p className={styles.hint}>טוען מכשיר…</p>
+        <p className={styles.hint}>בחר מכשיר במסך הבית כדי לראות סטטיסטיקה.</p>
       ) : (
         <>
           <StatsRangePicker range={range} onRangeChange={setRange} />
+          {error ? (
+            <p className={styles.hint} role="alert">
+              {error}
+            </p>
+          ) : null}
+          {loading ? <p className={styles.hint}>טוען נתונים מהענן…</p> : null}
           <StatsSummary totals={totals} deviceName={deviceName} />
           <StatsBreakdown days={days} />
           <StatsInsight text={insight} />

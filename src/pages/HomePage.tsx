@@ -53,7 +53,13 @@ export function HomePage() {
           onToggle={handleHeroToggle}
         />
       ) : (
-        <p className={styles.placeholder}>בחר מכשיר להפעלה מרחוק</p>
+        <p className={styles.placeholder}>
+          {sites.some((s) => s.shared) && !sites.some((s) => !s.shared)
+            ? 'יש מכשירים משותפים — בחר אתר מהרשימה כדי לפתוח אותם.'
+            : sites.some((s) => s.shared) && devices.length === 0
+              ? 'אין מכשירים באתר שלך. אפשר לבחור אתר משותף מהרשימה.'
+              : 'בחר מכשיר להפעלה מרחוק'}
+        </p>
       )}
 
       <section aria-label="מכשירים באתר">

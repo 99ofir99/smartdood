@@ -15,6 +15,8 @@ export function CostPage() {
     liveDevice,
     handleRangeChange,
     handleWhatIfChange,
+    loading,
+    error,
   } = useCostPage()
 
   const devices = useDeviceStore((s) => s.devices)
@@ -26,7 +28,7 @@ export function CostPage() {
     <AppShell title="עלות">
       <div className={styles.page}>
         {!selectedDeviceId ? (
-          <p className={styles.hint}>טוען מכשיר…</p>
+          <p className={styles.hint}>בחר מכשיר במסך הבית כדי לחשב עלות.</p>
         ) : (
           <>
             <p className={styles.deviceLabel}>{friendlyName}</p>
@@ -51,6 +53,12 @@ export function CostPage() {
               range={state.range}
               onRangeChange={handleRangeChange}
             />
+            {error ? (
+              <p className={styles.hint} role="alert">
+                {error}
+              </p>
+            ) : null}
+            {loading ? <p className={styles.hint}>טוען צריכה מהענן…</p> : null}
             <CostSummary
               breakdown={state.breakdown}
               estimatedShare={state.estimatedShare}

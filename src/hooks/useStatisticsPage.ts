@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import {
-  buildRunsFromEvents,
   formatDurationHe,
   formatKwh,
   summarizeRuns,
 } from '../lib/energy/calcEnergy.ts'
+import { kwhItemsToDayMap } from '../lib/energy/cloudUsage.ts'
 import { rangeStartMs, type TimeRangeKey } from '../lib/energy/range.ts'
 import { useDeviceStore } from '../store/deviceStore.ts'
-import { useUsageStore } from '../store/usageStore.ts'
 import type { DayStat, StatsRangeKey } from '../types/statistics-ui.ts'
+import { useCloudUsage } from './useCloudUsage.ts'
 import { useEnsureDeviceSelection } from './useEnsureDeviceSelection.ts'
 
 const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
@@ -16,29 +16,38 @@ const DAY_LABELS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
 export function useStatisticsPage() {
   useEnsureDeviceSelection()
   const selectedDeviceId = useDeviceStore((s) => s.selectedDeviceId)
+  const selectedSiteId = useDeviceStore((s) => s.selectedSiteId)
   const devices = useDeviceStore((s) => s.devices)
-  const events = useUsageStore((s) => s.events)
-  const samples = useUsageStore((s) => s.samples)
   const [range, setRange] = useState<StatsRangeKey>('7d')
-  const now = Date.now()
 
   const device = devices.find((d) => d.id === selectedDeviceId)
+  // Stable window — must not change every render or cloud fetch loops forever.
+  const fromMs = useMemo(
+    () => rangeStartMs(range as TimeRangeKey),
+    [range],
+  )
 
-  const runs = useMemo(() => {
-    if (!selectedDeviceId) return []
-    const from = rangeStartMs(range as TimeRangeKey, now)
-    return buildRunsFromEvents(events, samples, {
-      deviceId: selectedDeviceId,
-      now,
-    }).filter((r) =>
-      from == null ? true : r.startedAt >= from || (r.endedAt ?? now) >= from,
-    )
-  }, [events, samples, selectedDeviceId, range, now])
+  const cloud = useCloudUsage(selectedDeviceId, {
+    deviceName: device?.name,
+    siteId: selectedSiteId,
+    fromMs,
+  })
 
-  const totals = useMemo(() => summarizeRuns(runs, now), [runs, now])
+  const runs = cloud.runs
+
+  const totals = useMemo(() => {
+    const base = summarizeRuns(runs)
+    if (cloud.totalKwh > 0) {
+      return { ...base, totalEnergyKwh: cloud.totalKwh, estimatedShare: 0 }
+    }
+    return base
+  }, [runs, cloud.totalKwh])
 
   const days: DayStat[] = useMemo(() => {
+    const now = Date.now()
+    const kwhByDay = kwhItemsToDayMap(cloud.kwhItems)
     const map = new Map<string, DayStat>()
+
     for (const run of runs) {
       const d = new Date(run.startedAt)
       const key = d.toISOString().slice(0, 10)
@@ -53,18 +62,35 @@ export function useStatisticsPage() {
       existing.energyKwh += run.energyKwh
       map.set(key, existing)
     }
+
+    // Prefer metered kWh per day when the cloud meter has data
+    for (const [key, kwh] of kwhByDay) {
+      const existing = map.get(key)
+      if (existing) {
+        existing.energyKwh = kwh
+      } else {
+        const d = new Date(`${key}T12:00:00`)
+        map.set(key, {
+          key,
+          label: DAY_LABELS[d.getDay()] ?? key.slice(5),
+          onMs: 0,
+          energyKwh: kwh,
+        })
+      }
+    }
+
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key))
-  }, [runs, now])
+  }, [runs, cloud.kwhItems])
 
   const insight = useMemo(() => {
-    if (runs.length === 0) return null
-    if (totals.estimatedShare > 0.6) {
-      return 'חלק גדול מהנתונים משוער (ללא מדידת הספק חיה). כשמגיעים דגימות מתח/זרם הדיוק משתפר.'
+    if (runs.length === 0 && cloud.totalKwh <= 0) return null
+    if (totals.estimatedShare > 0.6 && cloud.totalKwh <= 0) {
+      return 'חלק גדול מהנתונים משוער. כשמגיעים נתוני צריכה מהענן הדיוק משתפר.'
     }
     const busiest = [...days].sort((a, b) => b.onMs - a.onMs)[0]
     if (!busiest || busiest.onMs === 0) return null
     return `היום העמוס ביותר: ${busiest.label} (${formatDurationHe(busiest.onMs)}, ${formatKwh(busiest.energyKwh)}).`
-  }, [runs.length, totals.estimatedShare, days])
+  }, [runs.length, totals.estimatedShare, days, cloud.totalKwh])
 
   return {
     selectedDeviceId,
@@ -76,5 +102,7 @@ export function useStatisticsPage() {
     insight,
     formatDurationHe,
     formatKwh,
+    loading: cloud.loading,
+    error: cloud.error,
   }
 }

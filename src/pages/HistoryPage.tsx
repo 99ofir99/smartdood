@@ -21,12 +21,15 @@ export function HistoryPage() {
     handleClearCancel,
     handleClearConfirm,
     hasData,
+    hasClearableData,
+    loading,
+    error,
   } = useHistoryPage()
 
   return (
     <AppShell title="היסטוריה">
       {!selectedDeviceId ? (
-        <p className={styles.hint}>טוען מכשיר…</p>
+        <p className={styles.hint}>בחר מכשיר במסך הבית כדי לראות היסטוריה.</p>
       ) : (
         <>
           {device ? (
@@ -36,16 +39,24 @@ export function HistoryPage() {
           <HistoryFilters
             range={range}
             onRangeChange={setRange}
-            hasClearableData={hasData}
+            hasClearableData={hasClearableData}
             onClearRequest={handleClearRequest}
           />
 
-          {!hasData ? (
+          {error ? (
+            <p className={styles.hint} role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          {loading && !hasData ? (
+            <p className={styles.hint}>טוען היסטוריה מהענן…</p>
+          ) : !hasData ? (
             <div className={styles.noData}>
               <p className={styles.noDataTitle}>עדיין אין נתוני שימוש</p>
               <p className={styles.noDataHint}>
-                ההיסטוריה נבנית אוטומטית כשמדליקים וכובים את המכשיר ממסך הבית.
-                {' '}כשנתוני MQTT זמינים, גם צריכת אנרגיה מחושבת.
+                ההיסטוריה מגיעה מהענן לכל הדלקה — ידנית, מתזמון, או מאפליקציה
+                אחרת — ברגע שהדוד היה דולק.
               </p>
             </div>
           ) : (

@@ -11,16 +11,18 @@ export function formatSiteLabel(site: Site): string {
   const name = site.name?.trim()
   const city = site.city?.trim()
 
+  let base: string
   if (!isPlaceholder(name)) {
     if (!isPlaceholder(city) && city !== name) {
-      return `${name} · ${city}`
+      base = `${name} · ${city}`
+    } else {
+      base = name!
     }
-    return name!
+  } else if (!isPlaceholder(city)) {
+    base = city!
+  } else {
+    base = 'הבית'
   }
 
-  if (!isPlaceholder(city)) {
-    return city!
-  }
-
-  return 'הבית'
+  return site.shared ? `${base} (משותף)` : base
 }

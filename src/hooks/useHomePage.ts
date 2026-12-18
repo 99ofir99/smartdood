@@ -37,10 +37,15 @@ export function useHomePage() {
   )
 
   const handleSelectSite = useCallback(
-    (siteId: string) => {
-      void selectSite(siteId)
+    async (siteId: string) => {
+      await selectSite(siteId)
+      // Explicit site pick (including shared) — open the first device there.
+      const nextDevices = useDeviceStore.getState().devices
+      if (nextDevices[0]) {
+        await selectDevice(nextDevices[0].id)
+      }
     },
-    [selectSite],
+    [selectSite, selectDevice],
   )
 
   const handleToggleDevice = useCallback(
