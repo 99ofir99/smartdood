@@ -181,6 +181,9 @@ export function usePageSwipe(
         return
       }
 
+      // Only interrupt an in-flight tab settle — do not claim the gesture yet.
+      // Claiming drag on touchstart was setting touch-action:none and killing
+      // vertical pane scroll (which then fell through to browser refresh).
       interruptSettle()
 
       const index = navIndexForPath(pathnameRef.current)
@@ -193,7 +196,6 @@ export function usePageSwipe(
       fromIndexRef.current = index
       peekIndexRef.current = null
       suppressClickRef.current = false
-      publish({ dx: 0, dragging: true, settling: false, snap: true })
     }
 
     const onMove = (e: TouchEvent) => {
@@ -204,11 +206,13 @@ export function usePageSwipe(
 
       if (axisRef.current === 'undecided') {
         if (Math.abs(rawDx) < 8 && Math.abs(dy) < 8) return
-        axisRef.current = Math.abs(rawDx) > Math.abs(dy) * 1.1 ? 'h' : 'v'
+        // Prefer vertical slightly so list scroll wins over accidental tab swipes.
+        axisRef.current = Math.abs(rawDx) > Math.abs(dy) * 1.35 ? 'h' : 'v'
         if (axisRef.current === 'v') {
+          // Let the pane handle native scroll — stop tracking this touch.
           startRef.current = null
+          axisRef.current = 'undecided'
           peekIndexRef.current = null
-          publish({ dx: 0, dragging: false, settling: false })
           return
         }
       }

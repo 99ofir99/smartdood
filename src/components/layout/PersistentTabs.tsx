@@ -58,6 +58,7 @@ export function PersistentTabs() {
     return initial
   })
   const [enterDir, setEnterDir] = useState<'next' | 'prev' | null>(null)
+  const [atTopByPath, setAtTopByPath] = useState<Record<string, boolean>>({})
   const prevIndexRef = useRef(activeIndex)
   const skipEnterRef = useRef(false)
   const scrollByTab = useRef<Record<string, number>>({})
@@ -76,10 +77,9 @@ export function PersistentTabs() {
     return () => ro.disconnect()
   }, [])
 
-  // Kill any leftover document scroll from before per-pane scrolling.
   useLayoutEffect(() => {
     if (window.scrollY !== 0) window.scrollTo(0, 0)
-  }, [active, swipe.dragging, swipe.settling])
+  }, [active])
 
   useLayoutEffect(() => {
     const prev = prevActiveRef.current
@@ -92,6 +92,10 @@ export function PersistentTabs() {
     const pane = paneRefs.current[active]
     if (pane) {
       pane.scrollTop = scrollByTab.current[active] ?? 0
+      setAtTopByPath((prev) => ({
+        ...prev,
+        [active]: pane.scrollTop <= 0,
+      }))
     }
   }, [active])
 
@@ -103,7 +107,25 @@ export function PersistentTabs() {
     const pane = paneRefs.current[path]
     if (!pane) return
     pane.scrollTop = scrollByTab.current[path] ?? 0
+    setAtTopByPath((prev) => ({ ...prev, [path]: pane.scrollTop <= 0 }))
   }, [swipe.peekIndex])
+
+  // Pull-to-refresh only when the active pane is scrolled to the top.
+  useEffect(() => {
+    const pane = paneRefs.current[active]
+    if (!pane) return
+
+    const syncTop = () => {
+      const atTop = pane.scrollTop <= 0
+      setAtTopByPath((prev) =>
+        prev[active] === atTop ? prev : { ...prev, [active]: atTop },
+      )
+    }
+
+    syncTop()
+    pane.addEventListener('scroll', syncTop, { passive: true })
+    return () => pane.removeEventListener('scroll', syncTop)
+  }, [active, mounted])
 
   useEffect(() => {
     setMounted((prev) => {
@@ -210,6 +232,7 @@ export function PersistentTabs() {
                 ? styles.paneActive
                 : '',
               gesturing && isPaintPeek ? styles.paneLayered : '',
+              (atTopByPath[item.to] ?? true) ? styles.paneAtTop : '',
               !gesturing && isRouteActive && enterDir === 'next'
                 ? styles.enterFromNext
                 : '',

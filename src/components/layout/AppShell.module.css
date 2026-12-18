@@ -10,6 +10,7 @@
   padding: 0;
   padding-bottom: calc(var(--shell-nav-h) + env(safe-area-inset-bottom, 0px));
   overflow: hidden;
+  overscroll-behavior: none;
   box-sizing: border-box;
 }
 

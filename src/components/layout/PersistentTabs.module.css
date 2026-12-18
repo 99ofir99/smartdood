@@ -5,6 +5,7 @@
   min-height: 0;
   overflow: hidden;
   touch-action: pan-y;
+  overscroll-behavior: none;
 }
 
 .viewportDragging {
@@ -32,10 +33,24 @@
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
+  /* Block browser pull-to-refresh while scrolled; enabled again at top. */
+  overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
   will-change: transform;
   backface-visibility: hidden;
   background: var(--color-bg);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.paneAtTop {
+  overscroll-behavior-y: auto;
+}
+
+.pane::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .paneActive {
@@ -58,6 +73,7 @@
   pointer-events: none;
 }
 
+/* Only block pane interaction once a horizontal tab swipe is confirmed */
 .viewportDragging .paneVisible,
 .viewportSettling .paneVisible {
   pointer-events: none;
