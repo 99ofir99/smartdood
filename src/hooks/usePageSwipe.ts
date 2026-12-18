@@ -1,102 +1,203 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { APP_NAV_ITEMS, navIndexForPath } from '../lib/navRoutes.ts'
-import { setPendingSwipeEnter } from '../lib/swipeTransition.ts'
+import { tabSwipeTravel } from '../lib/tabSwipe.ts'
+import type { PageSwipePaint } from '../types/layout.ts'
 
-const MIN_DX = 48
-const COMMIT_RATIO = 0.18
-const VELOCITY_COMMIT = 0.35 // px/ms
-const RUBBER = 0.9
-/** Horizontal drag past this cancels the synthetic click on buttons/rows. */
+const MIN_DX = 56
+const COMMIT_RATIO = 0.22
+const VELOCITY_COMMIT = 0.45 // px/ms
+const RUBBER = 1
+const EDGE_RUBBER = 0.22
 const CLICK_SUPPRESS_DX = 12
+const SETTLE_MS = 160
 
-export type SwipeDirection = 'next' | 'prev' | null
+const IDLE: PageSwipePaint = {
+  dx: 0,
+  dragging: false,
+  settling: false,
+  snap: false,
+  fromIndex: 0,
+  peekIndex: null,
+}
 
-/**
- * Only block swipe on controls that need their own horizontal gestures
- * (text caret, native select, sliders). Buttons/links/tabs/rows must still
- * allow page swipe — history records are full-width <button>s.
- */
 function isSwipeBlockedTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   return Boolean(target.closest('input, textarea, select, [role="slider"]'))
 }
 
-type DragState = {
-  dx: number
-  dragging: boolean
-}
-
-const IDLE: DragState = { dx: 0, dragging: false }
-
 /**
- * RTL tab strip: בית is on the right, עלות on the left.
- * Swipe right → next tab (toward the left visually).
- * Swipe left → previous tab (toward the right visually).
+ * RTL tab strip: בית right → עלות left.
+ * Swipe right = next (peek from left). Swipe left = previous (peek from right).
+ *
+ * On commit: route (title + nav) updates immediately; panes keep sliding until
+ * settle finishes, then paint snaps idle without reversing.
  */
-export function usePageSwipe(enabled = true) {
+export function usePageSwipe(
+  enabled = true,
+  getViewportWidth?: () => number,
+): PageSwipePaint {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const [drag, setDrag] = useState<DragState>(IDLE)
+  const [paint, setPaint] = useState<PageSwipePaint>(() => ({
+    ...IDLE,
+    fromIndex: Math.max(0, navIndexForPath(pathname)),
+  }))
 
   const startRef = useRef<{ x: number; y: number; t: number } | null>(null)
   const axisRef = useRef<'undecided' | 'h' | 'v'>('undecided')
   const dxRef = useRef(0)
+  const fromIndexRef = useRef(Math.max(0, navIndexForPath(pathname)))
+  const peekIndexRef = useRef<number | null>(null)
   const lockedRef = useRef(false)
+  const settlingRef = useRef(false)
   const suppressClickRef = useRef(false)
+  const settleTimerRef = useRef<number | null>(null)
   const pathnameRef = useRef(pathname)
+  const getWidthRef = useRef(getViewportWidth)
   pathnameRef.current = pathname
+  getWidthRef.current = getViewportWidth
 
-  useEffect(() => {
+  const clearSettleTimer = () => {
+    if (settleTimerRef.current != null) {
+      window.clearTimeout(settleTimerRef.current)
+      settleTimerRef.current = null
+    }
+  }
+
+  const publish = (
+    partial: Pick<PageSwipePaint, 'dx' | 'dragging' | 'settling'> &
+      Partial<Pick<PageSwipePaint, 'snap'>>,
+  ) => {
+    setPaint({
+      dx: partial.dx,
+      dragging: partial.dragging,
+      settling: partial.settling,
+      snap: partial.snap ?? false,
+      fromIndex: fromIndexRef.current,
+      peekIndex: peekIndexRef.current,
+    })
+  }
+
+  const unlockIdle = (index: number, snap: boolean) => {
+    clearSettleTimer()
+    settlingRef.current = false
     lockedRef.current = false
+    dxRef.current = 0
+    fromIndexRef.current = index
+    peekIndexRef.current = null
+    setPaint({
+      ...IDLE,
+      fromIndex: index,
+      snap,
+    })
+  }
+
+  // Tap / link route changes — only reset if we are not mid swipe-settle.
+  useLayoutEffect(() => {
+    const nextIndex = Math.max(0, navIndexForPath(pathname))
     startRef.current = null
     axisRef.current = 'undecided'
-    dxRef.current = 0
-    suppressClickRef.current = false
-    setDrag(IDLE)
+
+    if (settlingRef.current) return
+
+    unlockIdle(nextIndex, false)
+    // unlockIdle is stable enough for this layout sync; avoid re-locking on every paint.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
+
+  useEffect(() => {
+    if (!paint.snap) return
+    const id = window.requestAnimationFrame(() => {
+      setPaint((prev) => (prev.snap ? { ...prev, snap: false } : prev))
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [paint.snap])
 
   useEffect(() => {
     if (!enabled) return
 
-    const width = () => Math.max(window.innerWidth, 320)
+    const travel = () => {
+      const measured =
+        getWidthRef.current?.() ?? Math.max(window.innerWidth, 320)
+      return tabSwipeTravel(measured)
+    }
+
+    /** New finger down cancels an in-flight settle so rapid swipes feel open. */
+    const interruptSettle = () => {
+      if (!settlingRef.current && !lockedRef.current) return
+      clearSettleTimer()
+      settlingRef.current = false
+      lockedRef.current = false
+      const index = navIndexForPath(pathnameRef.current)
+      fromIndexRef.current = index
+      peekIndexRef.current = null
+      dxRef.current = 0
+    }
+
+    const settleTo = (targetDx: number, onDone: () => void) => {
+      clearSettleTimer()
+      settlingRef.current = true
+      lockedRef.current = true
+      dxRef.current = targetDx
+      publish({ dx: targetDx, dragging: false, settling: true })
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null
+        onDone()
+      }, SETTLE_MS)
+    }
 
     const commit = (dir: 'next' | 'prev') => {
-      const index = navIndexForPath(pathnameRef.current)
-      if (index < 0) return
+      const index = fromIndexRef.current
       const nextIndex = dir === 'next' ? index + 1 : index - 1
       if (nextIndex < 0 || nextIndex >= APP_NAV_ITEMS.length) {
-        setDrag(IDLE)
-        dxRef.current = 0
+        settleTo(0, () => unlockIdle(index, true))
         return
       }
 
-      lockedRef.current = true
+      peekIndexRef.current = nextIndex
       suppressClickRef.current = true
-      // Drop finger-follow transform before route change so the pane
-      // enter animation isn't fighting a hard snap from drag offset.
-      dxRef.current = 0
-      setDrag(IDLE)
-      setPendingSwipeEnter(dir)
+      const target = dir === 'next' ? travel() : -travel()
+
+      // Mark settling BEFORE navigate so the pathname layout effect does not
+      // wipe paint (that was freezing panes off-screen with no peek).
+      settlingRef.current = true
+      lockedRef.current = true
+      dxRef.current = target
+      publish({ dx: target, dragging: false, settling: true })
       navigate(APP_NAV_ITEMS[nextIndex].to)
+
+      clearSettleTimer()
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null
+        unlockIdle(nextIndex, true)
+      }, SETTLE_MS)
     }
 
     const onStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || lockedRef.current) return
+      if (e.touches.length !== 1) return
       if (isSwipeBlockedTarget(e.target)) {
         startRef.current = null
         return
       }
+
+      interruptSettle()
+
+      const index = navIndexForPath(pathnameRef.current)
+      if (index < 0) return
+
       const t = e.touches[0]
       startRef.current = { x: t.clientX, y: t.clientY, t: performance.now() }
       axisRef.current = 'undecided'
       dxRef.current = 0
+      fromIndexRef.current = index
+      peekIndexRef.current = null
       suppressClickRef.current = false
-      setDrag({ dx: 0, dragging: true })
+      publish({ dx: 0, dragging: true, settling: false, snap: true })
     }
 
     const onMove = (e: TouchEvent) => {
-      if (!startRef.current || e.touches.length !== 1 || lockedRef.current) return
+      if (!startRef.current || e.touches.length !== 1) return
       const t = e.touches[0]
       const rawDx = t.clientX - startRef.current.x
       const dy = t.clientY - startRef.current.y
@@ -106,72 +207,81 @@ export function usePageSwipe(enabled = true) {
         axisRef.current = Math.abs(rawDx) > Math.abs(dy) * 1.1 ? 'h' : 'v'
         if (axisRef.current === 'v') {
           startRef.current = null
-          setDrag(IDLE)
+          peekIndexRef.current = null
+          publish({ dx: 0, dragging: false, settling: false })
           return
         }
       }
       if (axisRef.current !== 'h') return
 
+      e.preventDefault()
+
       if (Math.abs(rawDx) >= CLICK_SUPPRESS_DX) {
         suppressClickRef.current = true
       }
 
-      const index = navIndexForPath(pathnameRef.current)
-      if (index < 0) return
-
-      // Edge resistance: RTL — swipe right is "next", swipe left is "prev"
+      const index = fromIndexRef.current
       let dx = rawDx * RUBBER
-      if (rawDx > 0 && index >= APP_NAV_ITEMS.length - 1) dx = rawDx * 0.2
-      if (rawDx < 0 && index <= 0) dx = rawDx * 0.2
+      if (rawDx > 0 && index >= APP_NAV_ITEMS.length - 1) {
+        dx = rawDx * EDGE_RUBBER
+        peekIndexRef.current = null
+      } else if (rawDx < 0 && index <= 0) {
+        dx = rawDx * EDGE_RUBBER
+        peekIndexRef.current = null
+      } else if (rawDx > 0) {
+        peekIndexRef.current = index + 1
+      } else if (rawDx < 0) {
+        peekIndexRef.current = index - 1
+      } else {
+        peekIndexRef.current = null
+      }
 
       dxRef.current = dx
-      setDrag({ dx, dragging: true })
+      publish({ dx, dragging: true, settling: false })
     }
 
     const onEnd = () => {
-      if (lockedRef.current) return
       const start = startRef.current
       startRef.current = null
       const wasHorizontal = axisRef.current === 'h'
       axisRef.current = 'undecided'
 
+      // Ignore orphan ends while a programmatic settle owns the panes.
       if (!start) {
-        setDrag(IDLE)
+        if (!settlingRef.current) {
+          publish({ dx: 0, dragging: false, settling: false })
+        }
         return
       }
+      if (settlingRef.current) return
 
       const dx = dxRef.current
       const dt = Math.max(performance.now() - start.t, 1)
       const velocity = Math.abs(dx) / dt
-      const w = width()
+      const distance = travel()
       const shouldCommit =
         wasHorizontal &&
-        (Math.abs(dx) >= Math.max(MIN_DX, w * COMMIT_RATIO) ||
+        (Math.abs(dx) >= Math.max(MIN_DX, distance * COMMIT_RATIO) ||
           velocity >= VELOCITY_COMMIT)
 
       if (!shouldCommit) {
-        setDrag(IDLE)
-        dxRef.current = 0
-        // Keep suppress briefly so a horizontal drag doesn't expand a history row
-        if (wasHorizontal && Math.abs(dx) >= CLICK_SUPPRESS_DX) {
-          suppressClickRef.current = true
-          window.setTimeout(() => {
+        const suppress = wasHorizontal && Math.abs(dx) >= CLICK_SUPPRESS_DX
+        const index = fromIndexRef.current
+        settleTo(0, () => {
+          unlockIdle(index, true)
+          if (suppress) {
+            suppressClickRef.current = true
+            window.setTimeout(() => {
+              suppressClickRef.current = false
+            }, 80)
+          } else {
             suppressClickRef.current = false
-          }, 80)
-        } else {
-          suppressClickRef.current = false
-        }
+          }
+        })
         return
       }
 
-      const index = navIndexForPath(pathnameRef.current)
-      if (index < 0) {
-        setDrag(IDLE)
-        suppressClickRef.current = false
-        return
-      }
-
-      // RTL: finger right → next; finger left → previous
+      const index = fromIndexRef.current
       if (dx > 0 && index < APP_NAV_ITEMS.length - 1) {
         commit('next')
         return
@@ -181,9 +291,10 @@ export function usePageSwipe(enabled = true) {
         return
       }
 
-      setDrag(IDLE)
-      dxRef.current = 0
-      suppressClickRef.current = false
+      settleTo(0, () => {
+        unlockIdle(index, true)
+        suppressClickRef.current = false
+      })
     }
 
     const onClickCapture = (e: MouseEvent) => {
@@ -194,12 +305,14 @@ export function usePageSwipe(enabled = true) {
     }
 
     document.addEventListener('touchstart', onStart, { passive: true })
-    document.addEventListener('touchmove', onMove, { passive: true })
+    document.addEventListener('touchmove', onMove, { passive: false })
     document.addEventListener('touchend', onEnd, { passive: true })
     document.addEventListener('touchcancel', onEnd, { passive: true })
     document.addEventListener('click', onClickCapture, true)
 
     return () => {
+      // Don't clear an in-flight settle timer on effect teardown — that was
+      // leaving locked/settling stuck if deps ever churned mid-gesture.
       document.removeEventListener('touchstart', onStart)
       document.removeEventListener('touchmove', onMove)
       document.removeEventListener('touchend', onEnd)
@@ -208,5 +321,9 @@ export function usePageSwipe(enabled = true) {
     }
   }, [enabled, navigate])
 
-  return drag
+  useEffect(() => {
+    return () => clearSettleTimer()
+  }, [])
+
+  return paint
 }

@@ -6,9 +6,17 @@ export type NavItem = {
   end?: boolean
 }
 
+/** Live finger-follow / settle paint for tab panes. */
 export type PageSwipePaint = {
   dx: number
   dragging: boolean
+  settling: boolean
+  /** Kill CSS transform transitions for one frame on route handoff. */
+  snap: boolean
+  /** Tab index under the finger when the gesture began. */
+  fromIndex: number
+  /** Adjacent tab revealed during the gesture, if any. */
+  peekIndex: number | null
 }
 
 export type AppShellViewProps = {
@@ -18,5 +26,4 @@ export type AppShellViewProps = {
   onLogout?: () => void
   logoutLabel?: string
   navItems: NavItem[]
-  swipe?: PageSwipePaint
 }

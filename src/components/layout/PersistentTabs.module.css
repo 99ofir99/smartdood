@@ -1,23 +1,69 @@
-.stack {
+.viewport {
   position: relative;
+  flex: 1;
   width: 100%;
-  min-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.viewportDragging {
+  cursor: grabbing;
+  touch-action: none;
+}
+
+.viewportSettling .pane {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.viewportSnap .pane {
+  transition: none !important;
+  animation: none !important;
 }
 
 .pane {
+  position: absolute;
+  inset: 0;
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+  padding-inline: var(--space-4);
+  padding-bottom: var(--space-6);
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  will-change: transform;
+  backface-visibility: hidden;
+  background: var(--color-bg);
 }
 
 .paneActive {
-  display: block;
+  z-index: 1;
+}
+
+.paneVisible {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .paneHidden {
-  display: none;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
 }
 
-/* Soft enter — cached panes ease in instead of hard-cutting */
+.paneLayered {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.viewportDragging .paneVisible,
+.viewportSettling .paneVisible {
+  pointer-events: none;
+}
+
+/* Soft enter for tap navigation only */
 .enterFromNext {
   animation: pageEnterFromLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -28,8 +74,8 @@
 
 @keyframes pageEnterFromLeft {
   from {
-    opacity: 0.72;
-    transform: translate3d(-5%, 0, 0);
+    opacity: 0.78;
+    transform: translate3d(-4%, 0, 0);
   }
   to {
     opacity: 1;
@@ -39,8 +85,8 @@
 
 @keyframes pageEnterFromRight {
   from {
-    opacity: 0.72;
-    transform: translate3d(5%, 0, 0);
+    opacity: 0.78;
+    transform: translate3d(4%, 0, 0);
   }
   to {
     opacity: 1;
@@ -49,8 +95,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .viewportSettling .pane,
   .enterFromNext,
   .enterFromPrev {
+    transition: none;
     animation: none;
   }
 }

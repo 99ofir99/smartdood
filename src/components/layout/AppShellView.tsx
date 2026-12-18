@@ -9,18 +9,7 @@ export function AppShellView({
   onLogout,
   logoutLabel = 'יציאה',
   navItems,
-  swipe,
 }: AppShellViewProps) {
-  const dragging = Boolean(swipe?.dragging)
-  const dx = swipe?.dx ?? 0
-  const opacity = dragging
-    ? Math.max(0.82, 1 - Math.abs(dx) / (window.innerWidth || 390) / 3.2)
-    : 1
-
-  const mainClass = [styles.main, dragging ? styles.mainDragging : '']
-    .filter(Boolean)
-    .join(' ')
-
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
@@ -55,16 +44,7 @@ export function AppShellView({
         ))}
       </nav>
 
-      <main
-        className={mainClass}
-        style={
-          dragging
-            ? { transform: `translate3d(${dx}px, 0, 0)`, opacity }
-            : undefined
-        }
-      >
-        {children}
-      </main>
+      <main className={styles.main}>{children}</main>
     </div>
   )
 }
