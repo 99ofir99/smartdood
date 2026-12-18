@@ -73,9 +73,10 @@
   pointer-events: none;
 }
 
-/* Only block pane interaction once a horizontal tab swipe is confirmed */
-.viewportDragging .paneVisible,
-.viewportSettling .paneVisible {
+/* Only block pane taps while the finger is actively dragging tabs.
+   Do NOT block during settle — a stuck settling flag was killing all
+   phone taps while bottom nav (outside the viewport) still worked. */
+.viewportDragging .paneVisible {
   pointer-events: none;
 }
 

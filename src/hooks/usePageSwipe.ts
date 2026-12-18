@@ -127,12 +127,10 @@ export function usePageSwipe(
     const interruptSettle = () => {
       if (!settlingRef.current && !lockedRef.current) return
       clearSettleTimer()
-      settlingRef.current = false
-      lockedRef.current = false
+      // Must clear React paint too — otherwise CSS keeps pointer-events:none
+      // on panes forever (nav still works; content is dead).
       const index = navIndexForPath(pathnameRef.current)
-      fromIndexRef.current = index
-      peekIndexRef.current = null
-      dxRef.current = 0
+      unlockIdle(index, true)
     }
 
     const settleTo = (targetDx: number, onDone: () => void) => {
@@ -315,8 +313,9 @@ export function usePageSwipe(
     document.addEventListener('click', onClickCapture, true)
 
     return () => {
-      // Don't clear an in-flight settle timer on effect teardown — that was
-      // leaving locked/settling stuck if deps ever churned mid-gesture.
+      clearSettleTimer()
+      settlingRef.current = false
+      lockedRef.current = false
       document.removeEventListener('touchstart', onStart)
       document.removeEventListener('touchmove', onMove)
       document.removeEventListener('touchend', onEnd)
@@ -325,9 +324,14 @@ export function usePageSwipe(
     }
   }, [enabled, navigate])
 
+  // Failsafe: a missed touchend must not leave settling locked forever.
   useEffect(() => {
-    return () => clearSettleTimer()
-  }, [])
+    if (!paint.settling) return
+    const id = window.setTimeout(() => {
+      unlockIdle(navIndexForPath(pathnameRef.current), true)
+    }, SETTLE_MS + 250)
+    return () => window.clearTimeout(id)
+  }, [paint.settling])
 
   return paint
 }
