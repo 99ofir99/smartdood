@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import * as api from '../api/smartgradeApi.ts'
 import { isBoilerDevice } from '../lib/boiler.ts'
+import { resolvePowerOn } from '../lib/devicePower.ts'
 import { DeviceMqttClient } from '../mqtt/deviceMqtt.ts'
 import { buildCreateTimerPayloads, type CreateTimerInput } from '../lib/buildTimerRequest.ts'
 import type { Device, Site, Timer } from '../types/api.ts'
@@ -9,6 +10,9 @@ import { useAuthStore } from './authStore.ts'
 import { useUsageStore } from './usageStore.ts'
 
 const mqttClient = new DeviceMqttClient()
+
+/** Ignore cloud status briefly after a local toggle — find API can lag behind. */
+const POWER_SYNC_COOLDOWN_MS = 3_000
 
 function resolveUserId(): string | null {
   const session = useAuthStore.getState().session
@@ -42,6 +46,10 @@ type DeviceState = {
   timers: Timer[]
   livePower: Record<string, boolean>
   liveOnline: Record<string, boolean>
+  /** True while a local power command is in flight — silent sync must not clobber it. */
+  powerCommandPending: boolean
+  /** Epoch ms — skip applying cloud power until then (post-toggle lag). */
+  powerSyncCooldownUntil: number
   loading: boolean
   error: string | null
   loadSites: (withShared?: boolean) => Promise<void>
@@ -49,6 +57,8 @@ type DeviceState = {
   loadDevices: (siteId?: string) => Promise<void>
   selectDevice: (deviceId: string) => Promise<void>
   refreshTimers: () => Promise<void>
+  /** Quiet cloud status read — no loading spinner; used to sync all open clients. */
+  syncLiveStatus: () => Promise<void>
   togglePower: (powerOn?: boolean) => Promise<void>
   deleteTimer: (timerId: number) => Promise<void>
   setTimerEnabled: (timerId: number, enabled: boolean) => Promise<void>
@@ -111,6 +121,8 @@ export const useDeviceStore = create<DeviceState>()(
     timers: [],
     livePower: {},
     liveOnline: {},
+    powerCommandPending: false,
+    powerSyncCooldownUntil: 0,
     loading: false,
     error: null,
 
@@ -189,11 +201,20 @@ export const useDeviceStore = create<DeviceState>()(
         let device = get().devices.find((d) => d.id === deviceId)
         try {
           const fresh = await api.getDevice(siteId, deviceId)
-          device = { ...device, ...fresh }
+          // Never let metadata-only payloads wipe known switch/online.
+          device = {
+            ...device,
+            ...fresh,
+            power_on: fresh.power_on ?? device?.power_on,
+            switch_1: fresh.switch_1 ?? device?.switch_1,
+            online: fresh.online ?? device?.online,
+          }
         } catch {
           // keep nested device if detail fetch fails
         }
         if (!device) throw new Error('Device not found')
+
+        const resolvedPower = resolvePowerOn(device)
 
         set((state) => {
           const exists = state.devices.some((d) => d.id === deviceId)
@@ -206,10 +227,7 @@ export const useDeviceStore = create<DeviceState>()(
             livePower: {
               ...state.livePower,
               [deviceId]:
-                device!.power_on ??
-                device!.switch_1 ??
-                state.livePower[deviceId] ??
-                false,
+                resolvedPower ?? state.livePower[deviceId] ?? false,
             },
             liveOnline: {
               ...state.liveOnline,
@@ -248,6 +266,96 @@ export const useDeviceStore = create<DeviceState>()(
       }
     },
 
+    async syncLiveStatus() {
+      const siteId = get().selectedSiteId
+      const deviceId = get().selectedDeviceId
+      if (!siteId || !deviceId || get().powerCommandPending) return
+
+      try {
+        const [fresh, stats] = await Promise.all([
+          api.getDevice(siteId, deviceId),
+          api.getDeviceLastUsageStats(deviceId).catch(() => null),
+        ])
+        if (
+          get().selectedDeviceId !== deviceId ||
+          get().powerCommandPending
+        ) {
+          return
+        }
+
+        const resolved = resolvePowerOn(fresh, stats)
+        const online = fresh.online
+        const prevPower = get().livePower[deviceId]
+        const prevOnline = get().liveOnline[deviceId]
+        const inCooldown = Date.now() < get().powerSyncCooldownUntil
+
+        // Do not invent "off" when the cloud omitted switch fields.
+        const nextPower = inCooldown
+          ? (prevPower ?? resolved)
+          : (resolved ?? prevPower)
+        const nextOnline = online ?? prevOnline
+
+        if (stats) {
+          useUsageStore.getState().recordSample({
+            deviceId,
+            powerOn: nextPower ?? prevPower ?? false,
+            voltage: stats.volt,
+            current: stats.amper,
+            powerW: stats.watt,
+          })
+        }
+
+        const powerChanged =
+          nextPower !== undefined && prevPower !== nextPower
+        const onlineChanged =
+          nextOnline !== undefined && prevOnline !== nextOnline
+        if (!powerChanged && !onlineChanged) {
+          return
+        }
+
+        set((state) => ({
+          livePower: powerChanged
+            ? { ...state.livePower, [deviceId]: nextPower! }
+            : state.livePower,
+          liveOnline: onlineChanged
+            ? { ...state.liveOnline, [deviceId]: nextOnline! }
+            : state.liveOnline,
+          devices: state.devices.map((d) =>
+            d.id === deviceId
+              ? {
+                  ...d,
+                  ...fresh,
+                  power_on: nextPower ?? d.power_on,
+                  switch_1: nextPower ?? d.switch_1,
+                  online: nextOnline ?? d.online,
+                }
+              : d,
+          ),
+        }))
+
+        if (
+          !inCooldown &&
+          nextPower !== undefined &&
+          prevPower !== undefined &&
+          prevPower !== nextPower
+        ) {
+          const device = get().devices.find((d) => d.id === deviceId)
+          useUsageStore.getState().recordPowerChange({
+            deviceId,
+            deviceName: device?.name ?? fresh.name,
+            siteId: get().selectedSiteId ?? device?.site_id ?? fresh.site_id,
+            powerOn: nextPower,
+            source: 'cloud',
+            voltage: stats?.volt,
+            current: stats?.amper,
+            powerW: stats?.watt,
+          })
+        }
+      } catch {
+        // Silent — UI keeps last known state; next tick retries.
+      }
+    },
+
     async togglePower(powerOn?: boolean) {
       const deviceId = get().selectedDeviceId
       if (!deviceId) return
@@ -259,7 +367,7 @@ export const useDeviceStore = create<DeviceState>()(
         false
       const next = powerOn ?? !current
 
-      set({ loading: true, error: null })
+      set({ loading: true, error: null, powerCommandPending: true })
       // Optimistic UI — cloud response for toggle_switches can lag
       set((state) => ({
         livePower: { ...state.livePower, [deviceId]: next },
@@ -286,6 +394,8 @@ export const useDeviceStore = create<DeviceState>()(
         })
         set((state) => ({
           loading: false,
+          powerCommandPending: false,
+          powerSyncCooldownUntil: Date.now() + POWER_SYNC_COOLDOWN_MS,
           livePower: { ...state.livePower, [deviceId]: next },
           devices: state.devices.map((d) =>
             d.id === deviceId
@@ -304,6 +414,7 @@ export const useDeviceStore = create<DeviceState>()(
         }))
         set({
           loading: false,
+          powerCommandPending: false,
           error: err instanceof Error ? err.message : 'Failed to set power',
         })
       }

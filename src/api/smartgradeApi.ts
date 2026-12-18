@@ -242,9 +242,17 @@ export async function getSiteDevices(siteId: string): Promise<Device[]> {
   return normalizeDevices(data)
 }
 
-export async function getDevice(_siteId: string, deviceId: string): Promise<Device> {
-  // Live API: GET …/sites/{site}/devices/{id} → 405.
-  // Working route from APK + probe: GET api/v1/devices/find/{device_id}
+export async function getDevice(siteId: string, deviceId: string): Promise<Device> {
+  // `devices/find` omits live switch_1 / is_online — prefer site devices list.
+  try {
+    const fromSite = await getSiteDevices(siteId)
+    const match = fromSite.find((d) => d.id === deviceId)
+    if (match) return match
+  } catch {
+    // fall through to find
+  }
+
+  // Metadata-only fallback (name/product) — no live power fields.
   const { data } = await http.get<DeviceWrapper | Device | Record<string, unknown>>(
     `api/v1/devices/find/${encodeURIComponent(deviceId)}`,
   )

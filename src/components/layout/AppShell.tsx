@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useEnsureDeviceSelection } from '../../hooks/useEnsureDeviceSelection.ts'
+import { useSilentDeviceStatusSync } from '../../hooks/useSilentDeviceStatusSync.ts'
 import { APP_NAV_ITEMS, titleForPath } from '../../lib/navRoutes.ts'
 import { useAuthStore } from '../../store/authStore.ts'
 import { AppShellView } from './AppShellView.tsx'
@@ -13,6 +14,7 @@ type AppShellProps = {
 export function AppShell({ children, title }: AppShellProps) {
   const { pathname } = useLocation()
   useEnsureDeviceSelection()
+  useSilentDeviceStatusSync()
   const session = useAuthStore((s) => s.session)
   const disconnectHouse = useAuthStore((s) => s.disconnectHouse)
 

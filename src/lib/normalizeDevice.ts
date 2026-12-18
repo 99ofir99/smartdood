@@ -1,15 +1,13 @@
 import type { Device } from '../types/api.ts'
+import { asOptionalBoolean } from './devicePower.ts'
 
 /** Map API device fields (is_online, etc.) into our Device shape. */
 export function normalizeDevice(raw: Record<string, unknown>): Device {
   const id = String(raw.id ?? raw.identifier ?? '')
   const online =
-    typeof raw.online === 'boolean'
-      ? raw.online
-      : typeof raw.is_online === 'boolean'
-        ? raw.is_online
-        : undefined
-  const switch1 = typeof raw.switch_1 === 'boolean' ? raw.switch_1 : undefined
+    asOptionalBoolean(raw.online) ?? asOptionalBoolean(raw.is_online)
+  const switch1 = asOptionalBoolean(raw.switch_1)
+  const powerOn = asOptionalBoolean(raw.power_on) ?? switch1
 
   return {
     id,
@@ -31,9 +29,9 @@ export function normalizeDevice(raw: Record<string, unknown>): Device {
     switch_3_name:
       raw.switch_3_name != null ? String(raw.switch_3_name) : undefined,
     online,
-    power_on: typeof raw.power_on === 'boolean' ? raw.power_on : switch1,
+    power_on: powerOn,
     switch_1: switch1,
-    switch_2: typeof raw.switch_2 === 'boolean' ? raw.switch_2 : undefined,
-    switch_3: typeof raw.switch_3 === 'boolean' ? raw.switch_3 : undefined,
+    switch_2: asOptionalBoolean(raw.switch_2),
+    switch_3: asOptionalBoolean(raw.switch_3),
   }
 }
